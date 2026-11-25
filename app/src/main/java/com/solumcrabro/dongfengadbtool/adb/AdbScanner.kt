@@ -3,6 +3,7 @@ package com.solumcrabro.dongfengadbtool.adb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
@@ -52,6 +53,7 @@ sealed interface ScanEvent {
 object AdbScanner {
     private const val CONNECT_TIMEOUT_MS = 600
     private const val READ_TIMEOUT_MS = 1_500
+    private const val PROBE_MS = 2_500L
     private const val PARALLEL = 96
     private const val A_CNXN = 0x4e584e43
     private const val A_AUTH = 0x48545541
@@ -94,8 +96,25 @@ object AdbScanner {
         if (done == total || done % 16 == 0) send(ScanEvent.Progress(done, total))
     }
 
-    fun probe(host: String, port: Int, self: Boolean = false): FoundDevice? = try {
-        Socket().use { s ->
+    /** Bounded by [PROBE_MS] in total and closes the socket on cancellation, so a slow or silent peer can't stall the scan. */
+    suspend fun probe(host: String, port: Int, self: Boolean = false): FoundDevice? = coroutineScope {
+        val socket = Socket()
+        val watchdog = launch(Dispatchers.Default) {
+            try {
+                delay(PROBE_MS)
+            } finally {
+                socket.close()
+            }
+        }
+        try {
+            probe(socket, host, port, self)
+        } finally {
+            watchdog.cancel()
+        }
+    }
+
+    private fun probe(socket: Socket, host: String, port: Int, self: Boolean): FoundDevice? = try {
+        socket.use { s ->
             s.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
             s.soTimeout = READ_TIMEOUT_MS
             s.getOutputStream().apply { write(connectPacket()); flush() }
