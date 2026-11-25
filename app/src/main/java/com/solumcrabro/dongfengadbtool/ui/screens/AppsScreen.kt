@@ -65,6 +65,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -116,6 +117,14 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
                     looks.clear()
                     if (address != null && packages.isNotEmpty()) refresh()
                 }
+        }
+        // An open app card must not act on another device that has the same package.
+        viewModelScope.launch {
+            tool.adb.state.map { (it as? ConnectionState.Connected)?.address }
+                .filterNotNull()
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { detail = null }
         }
     }
 
