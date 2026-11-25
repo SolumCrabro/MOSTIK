@@ -100,7 +100,7 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
             while (true) {
                 val s = state.value
                 val retry = s is ConnectionState.Failed || (s is ConnectionState.Disconnected && !userDisconnected)
-                if (autoConnect && retry) connectNow()
+                if (autoConnect && retry) connectNow(tool.prefs.host, tool.prefs.port.toString())
                 delay(RETRY_MS)
             }
         }
@@ -115,7 +115,7 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
 
     fun connect() {
         userDisconnected = false
-        viewModelScope.launch { connectNow() }
+        viewModelScope.launch { connectNow(host, port) }
     }
 
     fun connectTo(host: String, port: Int) {
@@ -124,7 +124,8 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
         connect()
     }
 
-    private suspend fun connectNow() {
+    /** Auto-reconnect passes the last connected address, not the fields, which may hold an address the user only saved. */
+    private suspend fun connectNow(host: String, port: String) {
         val p = port.trim().toIntOrNull() ?: return
         val h = host.trim()
         tool.prefs.host = h
@@ -160,6 +161,12 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
                 statsLoading = false
             }
         }
+    }
+
+    /** Opens an already saved address for editing, keeping its name, instead of adding a duplicate. */
+    fun editFor(host: String, port: Int, name: String): Pair<Int?, SavedDevice> {
+        val index = devices.indexOfFirst { it.host == host && it.port == port }
+        return if (index >= 0) index to devices[index] else null to SavedDevice(name, host, port)
     }
 
     /** Replaces the device at [index] (or adds a new one when null); a null [device] deletes it. */
@@ -294,7 +301,7 @@ fun ConnectScreen(vm: ConnectViewModel) {
                     BigButton("Подключить", vm::connect, Modifier.weight(1f), enabled = !busy)
                 }
                 BigButton("В список", {
-                    vm.port.trim().toIntOrNull()?.let { p -> editing = null to SavedDevice("", vm.host.trim(), p) }
+                    vm.port.trim().toIntOrNull()?.let { p -> editing = vm.editFor(vm.host.trim(), p, "") }
                 }, tonal = true)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -303,7 +310,7 @@ fun ConnectScreen(vm: ConnectViewModel) {
             }
         }
 
-        ScanCard(vm, busy, onSave = { d -> editing = null to SavedDevice(d.model, d.host, d.port) })
+        ScanCard(vm, busy, onSave = { d -> editing = vm.editFor(d.host, d.port, d.model) })
 
         SectionCard("Наш лаунчер") {
             OutlinedTextField(
