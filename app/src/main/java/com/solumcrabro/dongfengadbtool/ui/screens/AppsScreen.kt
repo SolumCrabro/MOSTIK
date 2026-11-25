@@ -124,9 +124,10 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val dump = tool.adb.run("dumpsys package ${q(pkg)}").output
                 val overlay = tool.adb.run("appops get ${q(pkg)} SYSTEM_ALERT_WINDOW").text
-                detail = parseDetail(pkg, dump, overlay)
+                // The user may have closed the card or opened another package meanwhile.
+                if (detail?.packageName == pkg) detail = parseDetail(pkg, dump, overlay)
             } catch (e: Exception) {
-                output = ActionOutput("Ошибка", CommandResult("", -1, e.describe()))
+                if (detail?.packageName == pkg) output = ActionOutput("Ошибка", CommandResult("", -1, e.describe()))
             }
         }
     }
