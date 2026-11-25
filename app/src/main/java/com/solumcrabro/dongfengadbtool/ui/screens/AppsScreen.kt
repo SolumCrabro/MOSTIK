@@ -152,8 +152,7 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun uninstall() {
-        val pkg = detail?.packageName ?: return
+    fun uninstall(pkg: String) {
         viewModelScope.launch {
             busy = "Удаление"
             try {
@@ -380,7 +379,7 @@ private fun AppDetailScreen(vm: AppsViewModel, d: AppDetail) {
                 BigButton("Очистить данные", {
                     confirm = "Очистить все данные ${d.packageName}?" to { vm.action("Очистка данных", "pm clear $p") }
                 }, enabled = idle, danger = true)
-                BigButton("Удалить", { confirm = "Удалить ${d.packageName} с ГУ?" to vm::uninstall }, enabled = idle, danger = true)
+                BigButton("Удалить", { confirm = "Удалить ${d.packageName} с ГУ?" to { vm.uninstall(d.packageName) } }, enabled = idle, danger = true)
                 BigButton("dumpsys", { vm.action("dumpsys package", "dumpsys package $p") }, enabled = idle, tonal = true)
             }
         }
