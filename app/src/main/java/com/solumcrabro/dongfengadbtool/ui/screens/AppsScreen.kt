@@ -197,6 +197,13 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
+        /** `monkey` exits 0 even when the package has no launcher activity, so check its output too. */
+        fun launchScript(pkg: String): String {
+            val p = q(pkg)
+            return "out=\$(monkey -p $p -c android.intent.category.LAUNCHER 1 2>&1); rc=\$?; " +
+                "echo \"\$out\" | tail -n 2; case \"\$out\" in *aborted*|*'No activities'*) exit 1;; esac; exit \$rc"
+        }
+
         /** Grants every requested permission that `pm grant` accepts, plus overlay appop and Doze whitelist. */
         fun grantAllScript(d: AppDetail): String {
             val p = q(d.packageName)
@@ -373,8 +380,8 @@ private fun AppDetailScreen(vm: AppsViewModel, d: AppDetail) {
 
         SectionCard("Управление") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                BigButton("Запустить", { vm.action("Запуск", "monkey -p $p -c android.intent.category.LAUNCHER 1 2>&1 | tail -n 2") }, enabled = idle)
-                BigButton("Перезапустить", { vm.action("Перезапуск", "am force-stop $p && monkey -p $p -c android.intent.category.LAUNCHER 1 2>&1 | tail -n 2") }, enabled = idle)
+                BigButton("Запустить", { vm.action("Запуск", AppsViewModel.launchScript(d.packageName)) }, enabled = idle)
+                BigButton("Перезапустить", { vm.action("Перезапуск", "am force-stop $p && " + AppsViewModel.launchScript(d.packageName)) }, enabled = idle)
                 BigButton("Остановить", { vm.action("Остановка", "am force-stop $p && echo остановлено") }, enabled = idle, tonal = true)
                 BigButton("Очистить данные", {
                     confirm = "Очистить все данные ${d.packageName}?" to { vm.action("Очистка данных", "pm clear $p") }
