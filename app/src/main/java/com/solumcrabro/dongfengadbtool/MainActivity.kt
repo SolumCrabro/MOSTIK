@@ -1,5 +1,6 @@
 package com.solumcrabro.dongfengadbtool
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -60,7 +61,9 @@ class MainActivity : ComponentActivity() {
     private val screenVm: ScreenViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // Before Android 11 Compose can keep a stale keyboard inset after returning from another app;
+        // there the window itself is resized by adjustResize instead.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent { AdbToolTheme { App() } }
     }

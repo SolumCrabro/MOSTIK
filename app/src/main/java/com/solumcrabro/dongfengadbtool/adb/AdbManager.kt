@@ -3,7 +3,6 @@ package com.solumcrabro.dongfengadbtool.adb
 import dadb.AdbKeyPair
 import dadb.AdbShellPacket
 import dadb.Dadb
-import dadb.InstallResult
 import dadb.UninstallResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -168,11 +167,74 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
         }
     }
 
-    suspend fun install(apk: File): CommandResult = withContext(Dispatchers.IO) {
-        when (val result = requireDadb().install(apk, "-r", "-d")) {
-            is InstallResult.Success -> CommandResult("Success", 0)
-            is InstallResult.Failure -> CommandResult("", 1, result.reason)
-            else -> CommandResult(result.toString(), 1)
+    /**
+     * Uploads the APK through `exec:cat` and runs `pm install`. dadb's own push/install send data
+     * without flow control, and the head unit's Android 8 adbd resets the connection under such a flood.
+     */
+    suspend fun install(apk: File, onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> }): CommandResult =
+        withContext(Dispatchers.IO) {
+            val d = requireDadb()
+            val remote = "/data/local/tmp/dfadb-${System.currentTimeMillis()}.apk"
+            try {
+                upload(d, apk, remote, onProgress)
+                val r = d.shell("pm install -r -d '$remote'")
+                val success = r.exitCode == 0 && r.output.contains("Success")
+                CommandResult(r.output.trimEnd(), if (success) 0 else r.exitCode.takeIf { it != 0 } ?: 1, r.errorOutput.trimEnd())
+            } finally {
+                runCatching { d.shell("rm -f '$remote'") }
+            }
+        }
+
+    /**
+     * Sends the file in segments, waiting after each one until it has fully landed on the device.
+     *
+     * dadb checksums its whole per-stream packet buffer instead of only the bytes sent, which Android 8
+     * adbd rejects for a short packet following a longer one. So every stream carries packets of one
+     * size only, and the short tail goes through its own fresh stream.
+     */
+    private fun upload(d: Dadb, file: File, remote: String, onProgress: (Long, Long) -> Unit) {
+        val size = file.length()
+        val buf = ByteArray(UPLOAD_PACKET)
+        var sent = 0L
+        onProgress(0, size)
+        file.inputStream().buffered().use { input ->
+            while (sent < size) {
+                val packets = minOf((size - sent) / UPLOAD_PACKET, UPLOAD_SEGMENT_PACKETS.toLong()).toInt()
+                val packetSize = if (packets > 0) UPLOAD_PACKET else (size - sent).toInt()
+                val count = if (packets > 0) packets else 1
+                d.open("exec:cat >> '$remote'").use { stream ->
+                    repeat(count) {
+                        input.readFully(buf, packetSize)
+                        stream.sink.write(buf, 0, packetSize)
+                        stream.sink.flush()
+                    }
+                    sent += count.toLong() * packetSize
+                    // adbd drops data still queued for `cat` once the stream is closed.
+                    awaitRemoteSize(d, remote, sent)
+                }
+                onProgress(sent, size)
+            }
+        }
+    }
+
+    private fun java.io.InputStream.readFully(buf: ByteArray, length: Int) {
+        var read = 0
+        while (read < length) {
+            val n = read(buf, read, length - read)
+            if (n < 0) throw java.io.EOFException("APK изменился во время отправки")
+            read += n
+        }
+    }
+
+    private fun awaitRemoteSize(d: Dadb, remote: String, expected: Long) {
+        val deadline = System.currentTimeMillis() + SEGMENT_TIMEOUT_MS
+        while (true) {
+            val actual = d.shell("stat -c %s '$remote' 2>/dev/null").output.trim().toLongOrNull() ?: 0
+            if (actual == expected) return
+            if (System.currentTimeMillis() > deadline) {
+                throw IllegalStateException("APK не дошёл до ГУ целиком ($actual из $expected байт)")
+            }
+            Thread.sleep(30)
         }
     }
 
@@ -192,6 +254,9 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
     fun tempFile(name: String) = File(cacheDir, name)
 
     private companion object {
+        const val UPLOAD_PACKET = 4000
+        const val UPLOAD_SEGMENT_PACKETS = 64
+        const val SEGMENT_TIMEOUT_MS = 20_000L
         const val CONNECT_TIMEOUT_MS = 5_000
         const val PROBE_TIMEOUT_MS = 8_000L
         const val WATCHDOG_PERIOD_MS = 5_000L
@@ -202,6 +267,9 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
 }
 
 fun Throwable.describe(): String {
-    val chain = generateSequence(this) { it.cause }.mapNotNull { it.message?.takeIf(String::isNotBlank) }.toList()
-    return chain.distinct().joinToString(" → ").ifBlank { javaClass.simpleName }
+    val parts = mutableListOf<String>()
+    generateSequence(this) { it.cause }
+        .mapNotNull { it.message?.takeIf(String::isNotBlank) }
+        .forEach { msg -> if (parts.none { msg in it }) parts += msg }
+    return parts.joinToString(" → ").ifBlank { javaClass.simpleName }
 }

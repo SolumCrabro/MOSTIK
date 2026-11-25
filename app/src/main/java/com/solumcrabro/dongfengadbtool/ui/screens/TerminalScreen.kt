@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -198,6 +199,13 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
+/** Latin keyboard without autocorrect or auto-capitalization, which mangle shell commands. (A password type would bring up HyperOS's secure keyboard.) */
+val CommandKeyboard = KeyboardOptions(
+    capitalization = KeyboardCapitalization.None,
+    autoCorrectEnabled = false,
+    keyboardType = KeyboardType.Ascii,
+)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TerminalScreen(vm: TerminalViewModel) {
@@ -298,11 +306,7 @@ fun TerminalScreen(vm: TerminalViewModel) {
                 placeholder = { Text("команда", fontFamily = Mono) },
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = Mono),
                 maxLines = 4,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.None,
-                    autoCorrectEnabled = false,
-                    imeAction = ImeAction.Send,
-                ),
+                keyboardOptions = CommandKeyboard.copy(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = {
                     val cmd = vm.input.text.trim()
                     if (TerminalViewModel.isDangerous(cmd)) confirm = cmd.also { vm.setInput("") } else vm.submit()
@@ -352,6 +356,7 @@ private fun QuickCommandDialog(
                 OutlinedTextField(label, { label = it }, label = { Text("Название") }, singleLine = true)
                 OutlinedTextField(
                     command, { command = it }, label = { Text("Команда") },
+                    keyboardOptions = CommandKeyboard,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = Mono),
                 )
             }

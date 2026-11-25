@@ -216,7 +216,7 @@ fun LogcatScreen(vm: LogcatViewModel) {
         ) {
             OutlinedTextField(
                 vm.packageFilter, { vm.packageFilter = it }, Modifier.weight(1f),
-                label = { Text("Пакет") }, singleLine = true, textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = Mono),
+                label = { Text("Пакет") }, singleLine = true, keyboardOptions = CommandKeyboard, textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = Mono),
             )
             FilterChip(vm.onlyPackage, { vm.onlyPackage = !vm.onlyPackage }, label = { Text("Только он") }, modifier = Modifier.padding(top = 8.dp))
         }

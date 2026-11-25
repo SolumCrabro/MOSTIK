@@ -159,7 +159,7 @@ fun ConnectScreen(vm: ConnectViewModel) {
         SectionCard("Наш лаунчер") {
             OutlinedTextField(
                 vm.launcherPackage, vm::updateLauncherPackage, Modifier.fillMaxWidth(),
-                label = { Text("Пакет") }, singleLine = true,
+                label = { Text("Пакет") }, singleLine = true, keyboardOptions = CommandKeyboard,
             )
             Text(
                 "Этот пакет будет первым в списке приложений и подставляется в шаблоны команд.",

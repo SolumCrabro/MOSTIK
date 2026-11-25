@@ -180,7 +180,9 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     ctx.packageManager.getPackageArchiveInfo(file.path, PackageManager.GET_META_DATA)?.packageName
                 }
-                val r = tool.adb.install(file)
+                val r = tool.adb.install(file) { sent, total ->
+                    busy = if (sent < total) "Отправка APK: ${sent * 100 / total.coerceAtLeast(1)}%" else "Установка APK"
+                }
                 output = ActionOutput(if (pkg != null) "Установка $pkg" else "Установка APK", r)
                 refresh()
                 if (r.ok && pkg != null) open(pkg)
@@ -202,7 +204,7 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
             val perms = (d.requested + "android.permission.READ_LOGS").distinct().joinToString(" ")
             return """
                 for perm in $perms; do
-                  if pm grant $p ${'$'}perm 2>/dev/null; then echo "✓ ${'$'}perm"; fi
+                  if pm grant $p ${'$'}perm 2>/dev/null; then echo "✓ ${'$'}{perm#android.permission.}"; fi
                 done
                 appops set $p SYSTEM_ALERT_WINDOW allow && echo "✓ SYSTEM_ALERT_WINDOW (appops)"
                 dumpsys deviceidle whitelist +${d.packageName} >/dev/null 2>&1 && echo "✓ без оптимизации батареи (deviceidle)"
@@ -288,7 +290,7 @@ fun AppsScreen(vm: AppsViewModel) {
             ) {
                 OutlinedTextField(
                     vm.query, { vm.query = it }, Modifier.weight(1f),
-                    placeholder = { Text("Поиск пакета") }, singleLine = true,
+                    placeholder = { Text("Поиск пакета") }, singleLine = true, keyboardOptions = CommandKeyboard,
                 )
                 FilterChip(vm.showAll, vm::toggleAll, label = { Text("Системные") })
             }
