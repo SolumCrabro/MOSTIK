@@ -115,8 +115,16 @@ class ScreenViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Frame chosen when the save dialog opened; live refresh may replace [png] meanwhile. */
+    private var pendingSave: ByteArray? = null
+
+    fun prepareSave() {
+        pendingSave = png
+    }
+
     suspend fun save(uri: Uri) = withContext(Dispatchers.IO) {
-        val bytes = png ?: return@withContext
+        val bytes = pendingSave ?: png ?: return@withContext
+        pendingSave = null
         try {
             getApplication<Application>().contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
         } catch (e: Exception) {
@@ -145,7 +153,7 @@ fun ScreenScreen(vm: ScreenViewModel) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BigButton("Снимок", vm::capture, Modifier.weight(1f), enabled = !vm.auto)
             BigButton(if (vm.auto) "Стоп поток" else "Поток", vm::toggleAuto, Modifier.weight(1f), tonal = true)
-            BigButton("💾", { saver.launch("gu-${System.currentTimeMillis() / 1000}.png") }, enabled = vm.image != null, tonal = true)
+            BigButton("💾", { vm.prepareSave(); saver.launch("gu-${System.currentTimeMillis() / 1000}.png") }, enabled = vm.image != null, tonal = true)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BigButton("Назад", { vm.key("KEYCODE_BACK") }, Modifier.weight(1f), tonal = true)
