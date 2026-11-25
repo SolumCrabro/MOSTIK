@@ -127,8 +127,12 @@ class LogcatViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun save(uri: Uri) = withContext(Dispatchers.IO) {
         val snapshot = synchronized(lock) { all.toList() }
-        getApplication<Application>().contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { w ->
-            snapshot.forEach { w.appendLine(it) }
+        try {
+            getApplication<Application>().contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { w ->
+                snapshot.forEach { w.appendLine(it) }
+            }
+        } catch (e: Exception) {
+            status = "Не удалось сохранить: ${e.describe()}"
         }
     }
 

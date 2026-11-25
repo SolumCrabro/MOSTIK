@@ -117,7 +117,11 @@ class ScreenViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun save(uri: Uri) = withContext(Dispatchers.IO) {
         val bytes = png ?: return@withContext
-        getApplication<Application>().contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+        try {
+            getApplication<Application>().contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+        } catch (e: Exception) {
+            error = "Не удалось сохранить: ${e.describe()}"
+        }
     }
 
     private companion object {
