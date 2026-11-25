@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class QuickCommand(val label: String, val command: String)
+data class QuickCommand(val label: String, val command: String, val description: String = "")
 
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -34,12 +34,12 @@ class Prefs(context: Context) {
     var quickCommands: List<QuickCommand>
         get() = sp.getString(KEY_QUICK, null)?.let { json ->
             JSONArray(json).let { a ->
-                List(a.length()) { a.getJSONObject(it).run { QuickCommand(getString("l"), getString("c")) } }
+                List(a.length()) { a.getJSONObject(it).run { QuickCommand(getString("l"), getString("c"), optString("d")) } }
             }
         } ?: DEFAULT_QUICK
         set(value) = sp.edit().putString(
             KEY_QUICK,
-            JSONArray(value.map { JSONObject().put("l", it.label).put("c", it.command) }).toString(),
+            JSONArray(value.map { JSONObject().put("l", it.label).put("c", it.command).put("d", it.description) }).toString(),
         ).apply()
 
     companion object {

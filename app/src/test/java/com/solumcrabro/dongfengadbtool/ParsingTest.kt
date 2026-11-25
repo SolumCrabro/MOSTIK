@@ -1,5 +1,6 @@
 package com.solumcrabro.dongfengadbtool
 
+import com.solumcrabro.dongfengadbtool.adb.AdbManager
 import com.solumcrabro.dongfengadbtool.adb.Utf8Decoder
 import com.solumcrabro.dongfengadbtool.ui.screens.AppsViewModel
 import com.solumcrabro.dongfengadbtool.ui.screens.LogcatViewModel
@@ -66,5 +67,15 @@ class ParsingTest {
     fun logcatLevel() {
         assertEquals("E", LogcatViewModel.levelOf("11-25 18:30:00.123 E/Launcher( 1234): boom"))
         assertEquals("I", LogcatViewModel.levelOf("11-25 18:30:00.123 I/ActivityManager(  700): start"))
+    }
+
+    @Test
+    fun appMetaParsesLabelsIconsAndMissingPackages() {
+        val png = java.util.Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3))
+        val meta = AdbManager.parseAppMeta("com.a\tНавигатор\t$png\r\nno.such\t\t\ngarbage line\n")
+        assertEquals(setOf("com.a", "no.such"), meta.keys)
+        assertEquals("Навигатор", meta["com.a"]!!.label)
+        assertEquals(listOf<Byte>(1, 2, 3), meta["com.a"]!!.icon!!.toList())
+        assertEquals(null, meta["no.such"]!!.icon)
     }
 }

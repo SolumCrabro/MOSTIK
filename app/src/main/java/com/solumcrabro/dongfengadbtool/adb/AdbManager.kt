@@ -44,12 +44,16 @@ sealed interface ShellEvent {
     data class Exit(val code: Int) : ShellEvent
 }
 
+/** App name and launcher icon (PNG) as rendered on the head unit. */
+class AppMeta(val label: String, val icon: ByteArray?)
+
 class NotConnectedException : IllegalStateException("Нет подключения к ГУ")
 
 /** Single ADB connection to the head unit over TCP, implemented with dadb (no adb binary). */
 class AdbManager(private val filesDir: File, private val cacheDir: File) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val connectMutex = Mutex()
+    private val helperMutex = Mutex()
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
@@ -253,15 +257,51 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
 
     fun tempFile(name: String) = File(cacheDir, name)
 
-    private companion object {
-        const val UPLOAD_PACKET = 4000
-        const val UPLOAD_SEGMENT_PACKETS = 64
-        const val SEGMENT_TIMEOUT_MS = 20_000L
-        const val CONNECT_TIMEOUT_MS = 5_000
-        const val PROBE_TIMEOUT_MS = 8_000L
-        const val WATCHDOG_PERIOD_MS = 5_000L
-        const val WATCHDOG_TIMEOUT_MS = 6_000L
-        const val PROBE_COMMAND =
+    /**
+     * Labels and icons of [packages], rendered on the head unit by the bundled helper started via `app_process`,
+     * so only small PNGs travel instead of whole APKs. [helper] is uploaded once per content version.
+     */
+    suspend fun appMeta(helper: File, packages: List<String>, sizePx: Int): Map<String, AppMeta> =
+        withContext(Dispatchers.IO) {
+            if (packages.isEmpty()) return@withContext emptyMap()
+            val d = requireDadb()
+            val remote = helperMutex.withLock { ensureUploaded(d, helper) }
+            val args = packages.joinToString(" ") { "'" + it.replace("'", "'\\''") + "'" }
+            val r = d.shell("CLASSPATH='$remote' app_process / $ICON_HELPER_CLASS $sizePx $args")
+            if (r.exitCode != 0 && r.output.isBlank()) error(r.errorOutput.trim().ifEmpty { "app_process: код ${r.exitCode}" })
+            parseAppMeta(r.output)
+        }
+
+    private fun ensureUploaded(d: Dadb, file: File): String {
+        val crc = java.util.zip.CRC32().apply { update(file.readBytes()) }.value
+        val remote = "/data/local/tmp/dfadb-${file.nameWithoutExtension}-${crc.toString(16)}.${file.extension}"
+        val size = d.shell("stat -c %s '$remote' 2>/dev/null").output.trim().toLongOrNull()
+        if (size != file.length()) {
+            d.shell("rm -f /data/local/tmp/dfadb-${file.nameWithoutExtension}-*")
+            upload(d, file, remote) { _, _ -> }
+        }
+        return remote
+    }
+
+    companion object {
+        private const val ICON_HELPER_CLASS = "com.solumcrabro.dongfengadbtool.helper.IconDump"
+
+        /** Parses `package\tlabel\tbase64 PNG` lines; packages the helper couldn't resolve get empty metadata. */
+        fun parseAppMeta(output: String): Map<String, AppMeta> = output.lineSequence()
+            .map { it.trimEnd('\r').split('\t') }
+            .filter { it.size == 3 && it[0].isNotBlank() }
+            .associate { (pkg, label, icon) ->
+                pkg to AppMeta(label, icon.takeIf { it.isNotEmpty() }?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() })
+            }
+
+        private const val UPLOAD_PACKET = 4000
+        private const val UPLOAD_SEGMENT_PACKETS = 64
+        private const val SEGMENT_TIMEOUT_MS = 20_000L
+        private const val CONNECT_TIMEOUT_MS = 5_000
+        private const val PROBE_TIMEOUT_MS = 8_000L
+        private const val WATCHDOG_PERIOD_MS = 5_000L
+        private const val WATCHDOG_TIMEOUT_MS = 6_000L
+        private const val PROBE_COMMAND =
             "getprop ro.product.model; getprop ro.build.version.release; getprop ro.build.product; getprop ro.build.version.sdk"
     }
 }
