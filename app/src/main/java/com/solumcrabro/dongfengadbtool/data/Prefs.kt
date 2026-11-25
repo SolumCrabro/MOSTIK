@@ -6,6 +6,10 @@ import org.json.JSONObject
 
 data class QuickCommand(val label: String, val command: String, val description: String = "")
 
+data class SavedDevice(val name: String, val host: String, val port: Int) {
+    val address get() = "$host:$port"
+}
+
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -42,6 +46,22 @@ class Prefs(context: Context) {
             JSONArray(value.map { JSONObject().put("l", it.label).put("c", it.command).put("d", it.description) }).toString(),
         ).apply()
 
+    /** User-saved devices; the head unit ([HEAD_UNIT]) is always listed first and is not stored here. */
+    var devices: List<SavedDevice>
+        get() = sp.getString(KEY_DEVICES, null)?.let { json ->
+            JSONArray(json).let { a ->
+                List(a.length()) { a.getJSONObject(it).run { SavedDevice(getString("n"), getString("h"), getInt("p")) } }
+            }
+        } ?: emptyList()
+        set(value) = sp.edit().putString(
+            KEY_DEVICES,
+            JSONArray(value.map { JSONObject().put("n", it.name).put("h", it.host).put("p", it.port) }).toString(),
+        ).apply()
+
+    var scanPorts: String
+        get() = sp.getString(KEY_SCAN_PORTS, DEFAULT_SCAN_PORTS) ?: DEFAULT_SCAN_PORTS
+        set(value) = sp.edit().putString(KEY_SCAN_PORTS, value).apply()
+
     companion object {
         const val DEFAULT_HOST = "192.168.49.1"
         const val DEFAULT_PORT = 5578
@@ -53,6 +73,10 @@ class Prefs(context: Context) {
         private const val KEY_LAUNCHER = "launcher_package"
         private const val KEY_HISTORY = "history"
         private const val KEY_QUICK = "quick_commands"
+        private const val KEY_DEVICES = "devices"
+        private const val KEY_SCAN_PORTS = "scan_ports"
+        const val DEFAULT_SCAN_PORTS = "5555, 5578"
+        val HEAD_UNIT = SavedDevice("ГУ DongFeng", DEFAULT_HOST, DEFAULT_PORT)
 
         val DEFAULT_QUICK = listOf(
             QuickCommand("Прошивка", "getprop ro.build.display.id; getprop ro.build.version.release"),

@@ -44,6 +44,13 @@ sealed interface ShellEvent {
     data class Exit(val code: Int) : ShellEvent
 }
 
+/** Used and free space in KiB. */
+data class Usage(val usedKb: Long, val freeKb: Long, val totalKb: Long) {
+    val fraction get() = if (totalKb > 0) (usedKb.toFloat() / totalKb).coerceIn(0f, 1f) else 0f
+}
+
+data class DeviceStats(val ram: Usage?, val storage: Usage?)
+
 /** App name and launcher icon (PNG) as rendered on the head unit. */
 class AppMeta(val label: String, val icon: ByteArray?)
 
@@ -283,7 +290,32 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
         return remote
     }
 
+    suspend fun stats(): DeviceStats {
+        val out = run("cat /proc/meminfo; echo $STATS_SPLIT; stat -f -c '%S %b %f %a' /data").output
+        return DeviceStats(parseMemInfo(out.substringBefore(STATS_SPLIT)), parseStatFs(out.substringAfter(STATS_SPLIT, "")))
+    }
+
     companion object {
+        private const val STATS_SPLIT = "--dfadb--"
+
+        fun parseMemInfo(text: String): Usage? {
+            val kb = text.lineSequence().mapNotNull { line ->
+                val key = line.substringBefore(':', "").trim()
+                line.substringAfter(':').trim().substringBefore(' ').toLongOrNull()?.let { key to it }
+            }.toMap()
+            val total = kb["MemTotal"] ?: return null
+            val free = kb["MemAvailable"] ?: ((kb["MemFree"] ?: 0) + (kb["Buffers"] ?: 0) + (kb["Cached"] ?: 0))
+            return Usage(total - free, free, total)
+        }
+
+        /** Output of `stat -f -c '%S %b %f %a'`: block size, total, free and available-to-apps blocks. */
+        fun parseStatFs(text: String): Usage? {
+            val n = text.trim().lineSequence().lastOrNull()?.trim()?.split(Regex("\\s+"))?.map { it.toLongOrNull() ?: return null }
+            if (n == null || n.size < 4 || n[0] <= 0) return null
+            val (size, total, free, avail) = n
+            return Usage((total - free) * size / 1024, avail * size / 1024, total * size / 1024)
+        }
+
         private const val ICON_HELPER_CLASS = "com.solumcrabro.dongfengadbtool.helper.IconDump"
 
         /** Parses `package\tlabel\tbase64 PNG` lines; packages the helper couldn't resolve get empty metadata. */
