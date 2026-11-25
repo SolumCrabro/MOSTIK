@@ -78,7 +78,7 @@ class LogcatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun start() {
         stop()
-        clear()
+        clearLocal()
         val cmd = buildCommand()
         status = null
         running = true
@@ -112,13 +112,17 @@ class LogcatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clear() {
+        clearLocal()
+        viewModelScope.launch { runCatching { tool.adb.run("logcat -c") } }
+    }
+
+    private fun clearLocal() {
         synchronized(lock) {
             all.clear()
             pending.clear()
             partial.setLength(0)
         }
         visible = emptyList()
-        viewModelScope.launch { runCatching { tool.adb.run("logcat -c") } }
     }
 
     fun updateTextFilter(value: String) {
