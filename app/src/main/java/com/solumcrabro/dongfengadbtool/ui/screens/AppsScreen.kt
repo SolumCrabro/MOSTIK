@@ -33,6 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -111,7 +112,10 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
             tool.adb.state.map { (it as? ConnectionState.Connected)?.address }
                 .distinctUntilChanged()
                 .drop(1)
-                .collect { looks.clear() }
+                .collect { address ->
+                    looks.clear()
+                    if (address != null && packages.isNotEmpty()) refresh()
+                }
         }
     }
 
@@ -360,9 +364,11 @@ fun AppsScreen(vm: AppsViewModel) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                 vm.busy?.let { Text(it, Modifier.padding(horizontal = 12.dp), color = Muted) }
             }
-            val filtered = remember(vm.packages, vm.query, vm.looks.size) {
-                val q = vm.query.trim()
-                vm.packages.filter { it.contains(q, ignoreCase = true) || vm.looks[it]?.label?.contains(q, ignoreCase = true) == true }
+            val filtered by remember {
+                derivedStateOf {
+                    val q = vm.query.trim()
+                    vm.packages.filter { it.contains(q, ignoreCase = true) || vm.looks[it]?.label?.contains(q, ignoreCase = true) == true }
+                }
             }
             Text(
                 "Пакетов: ${filtered.size}",
