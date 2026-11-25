@@ -172,10 +172,11 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
     /** Replaces the device at [index] (or adds a new one when null); a null [device] deletes it. */
     fun saveDevice(index: Int?, device: SavedDevice?) {
         val list = devices.toMutableList()
-        when {
-            index == null && device != null -> list.removeAll { it.address == device.address }.also { list += device }
-            index != null && device != null -> list[index] = device
-            index != null -> list.removeAt(index)
+        if (device == null) {
+            index?.let(list::removeAt)
+        } else {
+            if (index == null) list += device else list[index] = device
+            list.removeAll { it !== device && it.address == device.address }
         }
         devices = list
         tool.prefs.devices = list
