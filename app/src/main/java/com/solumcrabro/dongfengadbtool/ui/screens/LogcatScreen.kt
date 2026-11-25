@@ -78,6 +78,7 @@ class LogcatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun start() {
         stop()
+        clear()
         val cmd = buildCommand()
         status = null
         running = true
