@@ -89,7 +89,8 @@ val buildIconHelper = tasks.register<BuildIconHelper>("buildIconHelper") {
     val sdk = androidComponents.sdkComponents.sdkDirectory
     sources.set(layout.projectDirectory.dir("helper"))
     androidJar.set(sdk.map { it.file("platforms/android-36/android.jar") })
-    d8.set(sdk.map { it.file("build-tools/${android.buildToolsVersion}/d8") })
+    val d8Name = if (System.getProperty("os.name").startsWith("Windows")) "d8.bat" else "d8"
+    d8.set(sdk.map { it.file("build-tools/${android.buildToolsVersion}/$d8Name") })
 }
 
 androidComponents {
