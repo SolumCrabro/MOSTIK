@@ -112,6 +112,7 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
                         is ShellEvent.Err -> text.append(event.text)
                         is ShellEvent.Exit -> entry.exitCode = event.code
                     }
+                    if (text.length > MAX_OUTPUT * 2) text.delete(0, text.length - MAX_OUTPUT)
                     if (event !is ShellEvent.Exit) entry.output = visible(text)
                 }
                 val marker = text.lastIndexOf(CWD_MARKER)
