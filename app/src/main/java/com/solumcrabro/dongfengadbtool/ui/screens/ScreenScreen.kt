@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.solumcrabro.dongfengadbtool.AdbToolApp
+import com.solumcrabro.dongfengadbtool.adb.ConnectionState
 import com.solumcrabro.dongfengadbtool.adb.describe
 import com.solumcrabro.dongfengadbtool.ui.Bad
 import com.solumcrabro.dongfengadbtool.ui.BigButton
@@ -44,6 +45,9 @@ import com.solumcrabro.dongfengadbtool.ui.Muted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,6 +56,16 @@ class ScreenViewModel(app: Application) : AndroidViewModel(app) {
     private val tool = app as AdbToolApp
     private var png: ByteArray? = null
     private var autoJob: Job? = null
+
+    init {
+        // A frame from another head unit would send taps to the wrong controls.
+        viewModelScope.launch {
+            tool.adb.state.map { (it as? ConnectionState.Connected)?.address }.distinctUntilChanged().drop(1).collect {
+                png = null
+                image = null
+            }
+        }
+    }
 
     var image by mutableStateOf<ImageBitmap?>(null)
         private set
