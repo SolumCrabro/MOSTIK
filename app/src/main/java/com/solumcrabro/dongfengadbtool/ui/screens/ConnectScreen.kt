@@ -60,7 +60,6 @@ import com.solumcrabro.dongfengadbtool.ui.SectionCard
 import com.solumcrabro.dongfengadbtool.ui.Warn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -96,14 +95,6 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            while (true) {
-                val s = state.value
-                val retry = s is ConnectionState.Failed || (s is ConnectionState.Disconnected && !tool.adb.userDisconnected)
-                if (autoConnect && retry) connectNow(tool.prefs.host, tool.prefs.port.toString())
-                delay(RETRY_MS)
-            }
-        }
-        viewModelScope.launch {
             state.map { (it as? ConnectionState.Connected)?.address }.distinctUntilChanged().collect { address ->
                 stats = null
                 if (address != null) refreshStats()
@@ -122,7 +113,6 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
         connect()
     }
 
-    /** Auto-reconnect passes the last connected address, not the fields, which may hold an address the user only saved. */
     private suspend fun connectNow(host: String, port: String) {
         val p = port.trim().toIntOrNull() ?: return
         val h = host.trim()
@@ -213,9 +203,6 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
 
     val scanning get() = scanProgress != null
 
-    private companion object {
-        const val RETRY_MS = 5_000L
-    }
 }
 
 @Composable
