@@ -128,6 +128,8 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
     fun updateAutoConnect(value: Boolean) {
         autoConnect = value
         tool.prefs.autoConnect = value
+        // A failed connection is only kept for retries; without them drop it so ConnectionService stops.
+        if (!value && state.value is ConnectionState.Failed) viewModelScope.launch { tool.adb.disconnect(byUser = false) }
     }
 
     fun updateLauncherPackage(value: String) {
