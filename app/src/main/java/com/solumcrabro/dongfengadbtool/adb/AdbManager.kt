@@ -131,17 +131,21 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
             }.await()
         }.orEmpty().trim()
         if (reply.isNotEmpty() && !reply.startsWith("restarting")) return@withContext reply
-        connectMutex.withLock {
-            if (dadb === d) closeCurrent()
-            _state.value = ConnectionState.Connecting(address)
+        val ours = connectMutex.withLock {
+            // The user may have disconnected or switched devices while adbd was answering.
+            (dadb === d).also { if (it) { closeCurrent(); _state.value = ConnectionState.Connecting(address) } }
         }
+        if (!ours) return@withContext reply.ifEmpty { "Отключено" }
         val host = address.substringBeforeLast(':')
         val port = address.substringAfterLast(':').toInt()
         // In the manager's scope: leaving the screen mustn't strand the state at Connecting.
         scope.async {
             repeat(ROOT_RECONNECT_TRIES) {
                 delay(ROOT_RECONNECT_DELAY_MS)
-                if (userDisconnected) return@async "Отключено"
+                if (userDisconnected) {
+                    _state.compareAndSet(ConnectionState.Connecting(address), ConnectionState.Disconnected)
+                    return@async "Отключено"
+                }
                 if (connect(host, port)) {
                     val root = (_state.value as? ConnectionState.Connected)?.info?.root == true
                     return@async when {
