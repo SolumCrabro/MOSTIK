@@ -137,18 +137,22 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
         }
         val host = address.substringBeforeLast(':')
         val port = address.substringAfterLast(':').toInt()
-        repeat(ROOT_RECONNECT_TRIES) {
-            delay(ROOT_RECONNECT_DELAY_MS)
-            if (connect(host, port)) {
-                val root = (_state.value as? ConnectionState.Connected)?.info?.root == true
-                return@withContext when {
-                    root == enable -> reply.ifEmpty { "adbd перезапущен" }
-                    enable -> "adbd перезапустился, но остался без root"
-                    else -> "adbd перезапустился, но остался root"
+        // In the manager's scope: leaving the screen mustn't strand the state at Connecting.
+        scope.async {
+            repeat(ROOT_RECONNECT_TRIES) {
+                delay(ROOT_RECONNECT_DELAY_MS)
+                if (userDisconnected) return@async "Отключено"
+                if (connect(host, port)) {
+                    val root = (_state.value as? ConnectionState.Connected)?.info?.root == true
+                    return@async when {
+                        root == enable -> reply.ifEmpty { "adbd перезапущен" }
+                        enable -> "adbd перезапустился, но остался без root"
+                        else -> "adbd перезапустился, но остался root"
+                    }
                 }
             }
-        }
-        "Не удалось переподключиться после перезапуска adbd"
+            "Не удалось переподключиться после перезапуска adbd"
+        }.await()
     }
 
     suspend fun disconnect(byUser: Boolean = true) = withContext(Dispatchers.IO) {
