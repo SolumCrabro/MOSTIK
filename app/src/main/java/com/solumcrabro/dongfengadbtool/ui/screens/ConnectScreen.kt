@@ -49,6 +49,7 @@ import com.solumcrabro.dongfengadbtool.adb.FoundDevice
 import com.solumcrabro.dongfengadbtool.adb.ScanEvent
 import com.solumcrabro.dongfengadbtool.adb.Subnet
 import com.solumcrabro.dongfengadbtool.adb.Usage
+import com.solumcrabro.dongfengadbtool.adb.describe
 import com.solumcrabro.dongfengadbtool.data.Prefs
 import com.solumcrabro.dongfengadbtool.data.SavedDevice
 import com.solumcrabro.dongfengadbtool.ui.Bad
@@ -119,6 +120,21 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
         tool.prefs.host = h
         tool.prefs.port = p
         tool.adb.connect(h, p)
+    }
+
+    var rootBusy by mutableStateOf(false)
+        private set
+    var rootMessage by mutableStateOf<String?>(null)
+        private set
+
+    fun setRoot(enable: Boolean) {
+        if (rootBusy) return
+        rootBusy = true
+        rootMessage = null
+        viewModelScope.launch {
+            rootMessage = runCatching { tool.adb.setRoot(enable) }.getOrElse { it.describe() }
+            rootBusy = false
+        }
     }
 
     fun disconnect() {
@@ -227,7 +243,7 @@ fun ConnectScreen(vm: ConnectViewModel) {
                 ConnectionState.Disconnected -> Text("Не подключено", color = Muted)
                 is ConnectionState.Connecting -> Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.padding(end = 12.dp))
-                    Text("Подключаюсь к ${s.address}…")
+                    Text(if (vm.rootBusy) "Перезапускаю adbd на ${s.address}…" else "Подключаюсь к ${s.address}…")
                 }
                 is ConnectionState.Failed -> {
                     Text("Ошибка подключения к ${s.address}", color = Bad)
@@ -239,6 +255,13 @@ fun ConnectScreen(vm: ConnectViewModel) {
                     InfoLine("Модель", s.info.model)
                     InfoLine("Продукт", s.info.product)
                     InfoLine("Android", "${s.info.android} (API ${s.info.sdk})")
+                    InfoLine("Права adbd", if (s.info.root) "root" else "shell")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { vm.setRoot(!s.info.root) }, enabled = !vm.rootBusy) {
+                            Text(if (s.info.root) "# Выйти из root" else "# Подключиться как root")
+                        }
+                        if (vm.rootBusy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    }
                     if (s.address != Prefs.HEAD_UNIT.address) {
                         val saved = vm.devices.any { it.address == s.address }
                         val host = s.address.substringBeforeLast(':')
@@ -249,6 +272,7 @@ fun ConnectScreen(vm: ConnectViewModel) {
                     }
                 }
             }
+            vm.rootMessage?.let { Text(it, fontFamily = Mono, color = Muted, style = MaterialTheme.typography.bodySmall) }
         }
 
         if (state is ConnectionState.Connected) {

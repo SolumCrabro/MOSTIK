@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
-data class DeviceInfo(val model: String, val android: String, val product: String, val sdk: Int)
+data class DeviceInfo(val model: String, val android: String, val product: String, val sdk: Int, val root: Boolean = false)
 
 sealed interface ConnectionState {
     data object Disconnected : ConnectionState
@@ -105,6 +105,7 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
                     android = lines.getOrElse(1) { "" }.trim(),
                     product = lines.getOrElse(2) { "" }.trim(),
                     sdk = lines.getOrElse(3) { "" }.trim().toIntOrNull() ?: 0,
+                    root = lines.getOrElse(4) { "" }.trim() == "0",
                 )
                 dadb = d
                 _state.value = ConnectionState.Connected(address, info)
@@ -115,6 +116,39 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
                 false
             }
         }
+    }
+
+    /**
+     * Same as `adb root` / `adb unroot`: adbd answers one line and, if it agrees, restarts itself with
+     * the new uid, which drops the session; then the same address is reconnected.
+     */
+    suspend fun setRoot(enable: Boolean): String = withContext(Dispatchers.IO) {
+        val d = requireDadb()
+        val address = (_state.value as? ConnectionState.Connected)?.address ?: throw NotConnectedException()
+        val reply = withTimeoutOrNull(PROBE_TIMEOUT_MS) {
+            scope.async {
+                runCatching { d.open(if (enable) "root:" else "unroot:").use { it.source.readUtf8Line() } }.getOrNull()
+            }.await()
+        }.orEmpty().trim()
+        if (reply.isNotEmpty() && !reply.startsWith("restarting")) return@withContext reply
+        connectMutex.withLock {
+            if (dadb === d) closeCurrent()
+            _state.value = ConnectionState.Connecting(address)
+        }
+        val host = address.substringBeforeLast(':')
+        val port = address.substringAfterLast(':').toInt()
+        repeat(ROOT_RECONNECT_TRIES) {
+            delay(ROOT_RECONNECT_DELAY_MS)
+            if (connect(host, port)) {
+                val root = (_state.value as? ConnectionState.Connected)?.info?.root == true
+                return@withContext when {
+                    root == enable -> reply.ifEmpty { "adbd перезапущен" }
+                    enable -> "adbd перезапустился, но остался без root"
+                    else -> "adbd перезапустился, но остался root"
+                }
+            }
+        }
+        "Не удалось переподключиться после перезапуска adbd"
     }
 
     suspend fun disconnect(byUser: Boolean = true) = withContext(Dispatchers.IO) {
@@ -343,8 +377,10 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
         private const val WATCHDOG_PERIOD_MS = 5_000L
         private const val WATCHDOG_TIMEOUT_MS = 6_000L
         private const val WATCHDOG_MISSES = 2
+        private const val ROOT_RECONNECT_TRIES = 10
+        private const val ROOT_RECONNECT_DELAY_MS = 1_500L
         private const val PROBE_COMMAND =
-            "getprop ro.product.model; getprop ro.build.version.release; getprop ro.build.product; getprop ro.build.version.sdk"
+            "getprop ro.product.model; getprop ro.build.version.release; getprop ro.build.product; getprop ro.build.version.sdk; id -u"
     }
 }
 
