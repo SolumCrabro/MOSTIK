@@ -76,7 +76,6 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var autoConnect by mutableStateOf(tool.prefs.autoConnect)
         private set
-    private var userDisconnected = false
 
     var devices by mutableStateOf(tool.prefs.devices)
         private set
@@ -99,7 +98,7 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             while (true) {
                 val s = state.value
-                val retry = s is ConnectionState.Failed || (s is ConnectionState.Disconnected && !userDisconnected)
+                val retry = s is ConnectionState.Failed || (s is ConnectionState.Disconnected && !tool.adb.userDisconnected)
                 if (autoConnect && retry) connectNow(tool.prefs.host, tool.prefs.port.toString())
                 delay(RETRY_MS)
             }
@@ -114,7 +113,6 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun connect() {
-        userDisconnected = false
         viewModelScope.launch { connectNow(host, port) }
     }
 
@@ -134,8 +132,7 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun disconnect() {
-        userDisconnected = true
-        viewModelScope.launch { tool.adb.disconnect() }
+        viewModelScope.launch { tool.adb.disconnect(byUser = true) }
     }
 
     fun updateAutoConnect(value: Boolean) {
@@ -253,6 +250,14 @@ fun ConnectScreen(vm: ConnectViewModel) {
                     InfoLine("Модель", s.info.model)
                     InfoLine("Продукт", s.info.product)
                     InfoLine("Android", "${s.info.android} (API ${s.info.sdk})")
+                    if (s.address != Prefs.HEAD_UNIT.address) {
+                        val saved = vm.devices.any { it.address == s.address }
+                        val host = s.address.substringBeforeLast(':')
+                        val port = s.address.substringAfterLast(':').toIntOrNull()
+                        if (port != null) TextButton(onClick = { editing = vm.editFor(host, port, s.info.model) }) {
+                            Text(if (saved) "★ В избранном · изменить" else "☆ Добавить в избранное")
+                        }
+                    }
                 }
             }
         }
@@ -264,7 +269,7 @@ fun ConnectScreen(vm: ConnectViewModel) {
             }
         }
 
-        SectionCard("Устройства") {
+        SectionCard("Избранные устройства") {
             DeviceRow(Prefs.HEAD_UNIT, "по умолчанию", Prefs.HEAD_UNIT.address == current, enabled = !busy, onClick = {
                 vm.connectTo(Prefs.HEAD_UNIT.host, Prefs.HEAD_UNIT.port)
             })
@@ -276,7 +281,7 @@ fun ConnectScreen(vm: ConnectViewModel) {
                 )
             }
             Text(
-                "Нажми, чтобы подключиться. ✎ — переименовать или удалить.",
+                "Нажми, чтобы подключиться. ✎ или долгое нажатие — изменить название, IP, порт или удалить.",
                 color = Muted, style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -301,7 +306,7 @@ fun ConnectScreen(vm: ConnectViewModel) {
                 } else {
                     BigButton("Подключить", vm::connect, Modifier.weight(1f), enabled = !busy)
                 }
-                BigButton("В список", {
+                BigButton("☆ В избранное", {
                     vm.port.trim().toIntOrNull()?.let { p -> editing = vm.editFor(vm.host.trim(), p, "") }
                 }, tonal = true)
             }
@@ -387,7 +392,7 @@ private fun ScanCard(vm: ConnectViewModel, busy: Boolean, onSave: (FoundDevice) 
                 if (d.kind != FoundDevice.Kind.Tls) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BigButton("Подключить", { vm.connectTo(d.host, d.port) }, Modifier.weight(1f), enabled = !busy)
-                        BigButton("В список", { onSave(d) }, Modifier.weight(1f), tonal = true)
+                        BigButton("☆ В избранное", { onSave(d) }, Modifier.weight(1f), tonal = true)
                     }
                 }
             }

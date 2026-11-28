@@ -78,9 +78,15 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
 
     val isConnected get() = _state.value is ConnectionState.Connected
 
+    /** Set by an explicit "Отключить" (in the app or the notification); auto-reconnect leaves the device alone then. */
+    @Volatile
+    var userDisconnected = false
+        private set
+
     suspend fun connect(host: String, port: Int): Boolean = withContext(Dispatchers.IO) {
         connectMutex.withLock {
             val address = "$host:$port"
+            userDisconnected = false
             closeCurrent()
             _state.value = ConnectionState.Connecting(address)
             try {
@@ -111,8 +117,9 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
         }
     }
 
-    suspend fun disconnect() = withContext(Dispatchers.IO) {
+    suspend fun disconnect(byUser: Boolean = true) = withContext(Dispatchers.IO) {
         connectMutex.withLock {
+            if (byUser) userDisconnected = true
             closeCurrent()
             _state.value = ConnectionState.Disconnected
         }
@@ -125,15 +132,17 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
         dadb = null
     }
 
-    /** Pings the head unit; a dead socket would otherwise block reads forever. */
+    /** Pings the head unit; a dead socket would otherwise block reads forever. One missed ping is tolerated. */
     private fun startWatchdog(d: Dadb, address: String) {
         watchdog = scope.launch {
+            var missed = 0
             while (isActive) {
                 delay(WATCHDOG_PERIOD_MS)
                 val alive = withTimeoutOrNull(WATCHDOG_TIMEOUT_MS) {
                     scope.async { runCatching { d.shell("echo 1").exitCode == 0 }.getOrDefault(false) }.await()
                 } ?: false
-                if (!alive && dadb === d) {
+                missed = if (alive) 0 else missed + 1
+                if (missed >= WATCHDOG_MISSES && dadb === d) {
                     runCatching { d.close() }
                     dadb = null
                     _state.value = ConnectionState.Failed(address, "Связь с ГУ потеряна")
@@ -333,6 +342,7 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
         private const val PROBE_TIMEOUT_MS = 8_000L
         private const val WATCHDOG_PERIOD_MS = 5_000L
         private const val WATCHDOG_TIMEOUT_MS = 6_000L
+        private const val WATCHDOG_MISSES = 2
         private const val PROBE_COMMAND =
             "getprop ro.product.model; getprop ro.build.version.release; getprop ro.build.product; getprop ro.build.version.sdk"
     }
