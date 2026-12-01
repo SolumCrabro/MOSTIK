@@ -239,13 +239,40 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
             val remote = "/data/local/tmp/dfadb-${System.currentTimeMillis()}.apk"
             try {
                 upload(d, apk, remote, onProgress)
-                val r = d.shell("pm install -r -d '$remote'")
-                val success = r.exitCode == 0 && r.output.contains("Success")
-                CommandResult(r.output.trimEnd(), if (success) 0 else r.exitCode.takeIf { it != 0 } ?: 1, r.errorOutput.trimEnd())
+                installWithFallbacks(d, remote)
             } finally {
-                runCatching { d.shell("rm -f '$remote'") }
+                runCatching { d.shell("rm -f '$remote' '$SDCARD_APK'") }
             }
         }
+
+    /**
+     * Some vendor firmwares refuse plain `pm install` from adb (e.g. "Not allowed to install apk.") but accept
+     * the same APK when it claims the system installer, as on-device installs do, or when it is read from /sdcard.
+     * Every attempt is reported so the user sees what the device answered.
+     */
+    private fun installWithFallbacks(d: Dadb, remote: String): CommandResult {
+        val first = d.shell("pm install -r -d '$remote'")
+        if (installSucceeded(first.exitCode, first.allOutput)) return CommandResult(first.allOutput.trimEnd(), 0)
+
+        val installer = d.shell("pm list packages packageinstaller").output.lines()
+            .map { it.removePrefix("package:").trim() }
+            .let { pkgs -> SYSTEM_INSTALLERS.firstOrNull { it in pkgs } ?: pkgs.firstOrNull { it.isNotEmpty() } }
+        val attempts = buildList {
+            if (installer != null) add("pm install -r -i $installer '$remote'")
+            add("cp '$remote' '$SDCARD_APK' && pm install -r ${installer?.let { "-i $it " }.orEmpty()}'$SDCARD_APK'")
+        }
+        val log = StringBuilder("$ pm install -r -d\n${first.allOutput.trim()}")
+        for (cmd in attempts) {
+            val r = d.shell(cmd)
+            log.append("\n\n$ ").append(cmd.substringAfter("&& ").replace(remote, "<apk>")).append('\n').append(r.allOutput.trim())
+            if (installSucceeded(r.exitCode, r.allOutput)) return CommandResult(log.toString(), 0)
+        }
+        val logcat = runCatching {
+            d.shell("logcat -d -t 400 | grep -iE 'install|PackageManager' | tail -n 15").output.trim()
+        }.getOrDefault("")
+        if (logcat.isNotEmpty()) log.append("\n\nlogcat:\n").append(logcat)
+        return CommandResult(log.toString(), 1)
+    }
 
     /**
      * Sends the file in segments, waiting after each one until it has fully landed on the device.
@@ -378,6 +405,10 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
             }
 
         private const val UPLOAD_PACKET = 4000
+        private const val SDCARD_APK = "/sdcard/Download/dfadb-install.apk"
+        private val SYSTEM_INSTALLERS = listOf("com.android.packageinstaller", "com.google.android.packageinstaller")
+
+        fun installSucceeded(exitCode: Int, output: String) = exitCode == 0 && output.contains("Success")
         private const val UPLOAD_SEGMENT_PACKETS = 64
         private const val SEGMENT_TIMEOUT_MS = 20_000L
         private const val CONNECT_TIMEOUT_MS = 5_000
