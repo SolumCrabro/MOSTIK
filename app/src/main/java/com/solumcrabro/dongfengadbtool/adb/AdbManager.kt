@@ -241,14 +241,15 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
                 upload(d, apk, remote, onProgress)
                 installWithFallbacks(d, remote)
             } finally {
-                runCatching { d.shell("rm -f '$remote' '$SDCARD_APK'") }
+                runCatching { d.shell("rm -f '$remote'") }
             }
         }
 
     /**
-     * Some vendor firmwares refuse plain `pm install` from adb (e.g. "Not allowed to install apk.") but accept
-     * the same APK when it claims the system installer, as on-device installs do, or when it is read from /sdcard.
-     * Every attempt is reported so the user sees what the device answered.
+     * Some vendor firmwares refuse plain `pm install` from adb (e.g. "Not allowed to install apk.") but may accept
+     * the same APK when it claims the system installer, as on-device installs do, when it is streamed through stdin
+     * like newer `adb install`, or without the downgrade flag. Every attempt is reported so the user sees what the
+     * device answered.
      */
     private fun installWithFallbacks(d: Dadb, remote: String): CommandResult {
         val first = d.shell("pm install -r -d '$remote'")
@@ -257,14 +258,16 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
         val installer = d.shell("pm list packages packageinstaller").output.lines()
             .map { it.removePrefix("package:").trim() }
             .let { pkgs -> SYSTEM_INSTALLERS.firstOrNull { it in pkgs } ?: pkgs.firstOrNull { it.isNotEmpty() } }
+        val i = installer?.let { "-i $it " }.orEmpty()
         val attempts = buildList {
-            if (installer != null) add("pm install -r -i $installer '$remote'")
-            add("cp '$remote' '$SDCARD_APK' && pm install -r ${installer?.let { "-i $it " }.orEmpty()}'$SDCARD_APK'")
+            if (installer != null) add("pm install -r -d $i'$remote'")
+            add("pm install -r -d $i-S \$(stat -c %s '$remote') < '$remote'")
+            add("pm install -r $i'$remote'")
         }
         val log = StringBuilder("$ pm install -r -d\n${first.allOutput.trim()}")
         for (cmd in attempts) {
             val r = d.shell(cmd)
-            log.append("\n\n$ ").append(cmd.substringAfter("&& ").replace(remote, "<apk>")).append('\n').append(r.allOutput.trim())
+            log.append("\n\n$ ").append(cmd.replace(remote, "<apk>")).append('\n').append(r.allOutput.trim())
             if (installSucceeded(r.exitCode, r.allOutput)) return CommandResult(log.toString(), 0)
         }
         val logcat = runCatching {
@@ -405,7 +408,6 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
             }
 
         private const val UPLOAD_PACKET = 4000
-        private const val SDCARD_APK = "/sdcard/Download/dfadb-install.apk"
         private val SYSTEM_INSTALLERS = listOf("com.android.packageinstaller", "com.google.android.packageinstaller")
 
         fun installSucceeded(exitCode: Int, output: String) = exitCode == 0 && output.contains("Success")
