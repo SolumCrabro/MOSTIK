@@ -289,8 +289,10 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
         if (logcat.isNotEmpty()) log.append("\n\nlogcat:\n").append(logcat)
 
         // Kept on purpose: the user installs it from here by hand.
-        val shared = "/sdcard/Download/" + name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val copied = d.shell("cp '$remote' '$shared' && chmod 644 '$shared'").exitCode == 0
+        // Own prefix and timestamp so a file the user keeps in Download is never overwritten.
+        val shared = "/sdcard/Download/dfadb-${System.currentTimeMillis()}-" + name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        // No chmod: on FUSE-backed /sdcard it fails while the file is already readable to every app.
+        val copied = d.shell("cp '$remote' '$shared'").exitCode == 0
         log.append("\n\n")
         if (!copied) return CommandResult(log.append("Не удалось скопировать APK в $shared").toString(), 1)
         val ui = su && installer != null && d.shell(
