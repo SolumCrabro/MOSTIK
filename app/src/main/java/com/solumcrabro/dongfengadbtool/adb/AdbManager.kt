@@ -251,8 +251,8 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
 
     /**
      * Some vendor firmwares refuse `pm install` from adb (e.g. "Not allowed to install apk.") while installs started
-     * on the device itself go through. So after plain `pm install` this tries, in order: as the system installer's
-     * own uid via `su` (silent, like an on-device install), claiming the system installer from the shell, streaming
+     * on the device itself go through. So after plain `pm install` this tries, in order: `cmd package install`
+     * (bypasses pm.jar), as the system installer's own uid via `su` (silent, like an on-device install), claiming the system installer from the shell, streaming
      * through stdin like newer `adb install`, and without the downgrade flag. Every attempt is reported.
      * As a last resort the APK is left in Download and, with `su`, the device's installer screen is opened for it.
      */
@@ -266,6 +266,8 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
         val su = d.shell("su 0 id -u 2>/dev/null").output.trim() == "0"
         val i = installer?.let { "-i $it " }.orEmpty()
         val attempts = buildList {
+            // Goes straight to system_server, skipping pm.jar where some firmwares put their install ban.
+            add("cmd package install -r -d -S <size> < <apk>" to "cmd package install -r -d -S \$(stat -c %s '$remote') < '$remote'")
             if (su && installer != null) {
                 add(
                     "su <uid $installer> pm install -r -d $i<apk>" to
