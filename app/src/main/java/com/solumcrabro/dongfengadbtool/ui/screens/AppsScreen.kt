@@ -31,6 +31,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -80,6 +81,7 @@ data class AppDetail(
     val requested: List<String>,
     val granted: Map<String, Boolean>,
     val overlay: String,
+    val runtime: Set<String> = emptySet(),
 )
 
 class AppLook(val label: String, val icon: ImageBitmap?)
@@ -297,12 +299,30 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
             """.trimIndent()
         }
 
+        /** Special permissions that `pm grant` refuses; they are switched through their app-op instead. */
+        val APPOP_PERMISSIONS = mapOf(
+            "android.permission.SYSTEM_ALERT_WINDOW" to "SYSTEM_ALERT_WINDOW",
+            "android.permission.REQUEST_INSTALL_PACKAGES" to "REQUEST_INSTALL_PACKAGES",
+            "android.permission.WRITE_SETTINGS" to "WRITE_SETTINGS",
+            "android.permission.PACKAGE_USAGE_STATS" to "GET_USAGE_STATS",
+        )
+
+        fun permissionScript(pkg: String, perm: String, grant: Boolean): String {
+            val p = q(pkg)
+            APPOP_PERMISSIONS[perm]?.let { op ->
+                return "appops set $p $op ${if (grant) "allow" else "default"} && appops get $p $op"
+            }
+            return if (grant) "pm grant $p ${q(perm)} && echo '✓ выдано'" else "pm revoke $p ${q(perm)} && echo '✓ отозвано'"
+        }
+
         fun parseDetail(pkg: String, dump: String, overlay: String): AppDetail {
             fun field(name: String) = Regex("""\b$name=(\S+)""").find(dump)?.groupValues?.get(1) ?: ""
             val requested = mutableListOf<String>()
             val granted = mutableMapOf<String, Boolean>()
+            val runtime = mutableSetOf<String>()
             var inRequested = false
             var requestedIndent = 0
+            var runtimeIndent = -1
             val grantRe = Regex("""^\s+([\w.]+): granted=(true|false)""")
             for (line in dump.lineSequence()) {
                 val indent = line.indexOfFirst { !it.isWhitespace() }.takeIf { it >= 0 } ?: continue
@@ -312,6 +332,11 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
                     requestedIndent = indent
                     continue
                 }
+                if (runtimeIndent >= 0 && indent <= runtimeIndent) runtimeIndent = -1
+                if (trimmed == "runtime permissions:") {
+                    runtimeIndent = indent
+                    continue
+                }
                 if (inRequested) {
                     if (indent <= requestedIndent) inRequested = false
                     else requested += trimmed.substringBefore(':').substringBefore(',').trim()
@@ -319,6 +344,7 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
                 grantRe.find(line)?.let { m ->
                     val name = m.groupValues[1]
                     granted[name] = (granted[name] ?: false) || m.groupValues[2] == "true"
+                    if (runtimeIndent >= 0) runtime += name
                 }
             }
             return AppDetail(
@@ -330,6 +356,7 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
                 requested = requested.distinct(),
                 granted = granted,
                 overlay = overlay.trim(),
+                runtime = runtime,
             )
         }
     }
@@ -497,16 +524,36 @@ private fun AppDetailScreen(vm: AppsViewModel, d: AppDetail) {
 
         SectionCard("Разрешения (${d.requested.size})") {
             Text("Поверх окон: ${d.overlay.ifBlank { "—" }}", fontFamily = Mono, fontSize = 12.sp)
+            Text(
+                "«Выдать» — через pm grant, сработает для опасных и отладочных разрешений. Особые (поверх окон, установка, " +
+                    "настройки, статистика) переключаются через appops.",
+                color = Muted, style = MaterialTheme.typography.bodySmall,
+            )
             if (d.requested.isEmpty()) Text("Нет запрошенных разрешений", color = Muted)
             d.requested.forEach { perm ->
                 val g = d.granted[perm]
+                val short = perm.removePrefix("android.permission.")
+                val appop = perm in AppsViewModel.APPOP_PERMISSIONS
+                fun set(grant: Boolean) = vm.action(
+                    (if (grant) "Выдать " else "Отозвать ") + short,
+                    AppsViewModel.permissionScript(d.packageName, perm, grant),
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         when (g) { true -> "✓"; false -> "✗"; null -> "·" },
                         color = when (g) { true -> Ok; false -> Bad; null -> Warn },
                         modifier = Modifier.padding(end = 8.dp),
                     )
-                    Text(perm.removePrefix("android.permission."), fontFamily = Mono, fontSize = 12.sp)
+                    Text(short, fontFamily = Mono, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    when {
+                        appop -> {
+                            TextButton({ set(true) }, enabled = idle) { Text("Разрешить", fontSize = 12.sp) }
+                            TextButton({ set(false) }, enabled = idle) { Text("Сбросить", fontSize = 12.sp, color = Muted) }
+                        }
+                        perm in d.runtime && g == true ->
+                            TextButton({ set(false) }, enabled = idle) { Text("Отозвать", fontSize = 12.sp, color = Bad) }
+                        g != true -> TextButton({ set(true) }, enabled = idle) { Text("Выдать", fontSize = 12.sp) }
+                    }
                 }
             }
         }

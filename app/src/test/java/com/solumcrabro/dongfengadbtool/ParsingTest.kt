@@ -42,6 +42,16 @@ class ParsingTest {
         )
         assertEquals(true, d.granted["android.permission.INTERNET"])
         assertEquals(false, d.granted["android.permission.ACCESS_FINE_LOCATION"])
+        assertEquals(setOf("android.permission.ACCESS_FINE_LOCATION"), d.runtime)
+    }
+
+    @Test
+    fun permissionScriptUsesAppOpsForSpecialPermissions() {
+        assertEquals(
+            "appops set 'x.y' REQUEST_INSTALL_PACKAGES allow && appops get 'x.y' REQUEST_INSTALL_PACKAGES",
+            AppsViewModel.permissionScript("x.y", "android.permission.REQUEST_INSTALL_PACKAGES", true),
+        )
+        assertTrue(AppsViewModel.permissionScript("x.y", "android.permission.CAMERA", false).startsWith("pm revoke 'x.y' 'android.permission.CAMERA'"))
     }
 
     @Test
