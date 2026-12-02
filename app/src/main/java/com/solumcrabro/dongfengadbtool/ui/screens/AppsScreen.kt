@@ -245,7 +245,7 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     ctx.packageManager.getPackageArchiveInfo(file.path, PackageManager.GET_META_DATA)?.packageName
                 }
-                val r = tool.adb.install(file) { sent, total ->
+                val r = tool.adb.install(file, "${pkg ?: "app"}.apk") { sent, total ->
                     busy = if (sent < total) "Отправка APK: ${sent * 100 / total.coerceAtLeast(1)}%" else "Установка APK"
                 }
                 output = ActionOutput(if (pkg != null) "Установка $pkg" else "Установка APK", r)

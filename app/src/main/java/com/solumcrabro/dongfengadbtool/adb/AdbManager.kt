@@ -233,47 +233,74 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
      * Uploads the APK through `exec:cat` and runs `pm install`. dadb's own push/install send data
      * without flow control, and the head unit's Android 8 adbd resets the connection under such a flood.
      */
-    suspend fun install(apk: File, onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> }): CommandResult =
+    suspend fun install(
+        apk: File,
+        name: String = "app.apk",
+        onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> },
+    ): CommandResult =
         withContext(Dispatchers.IO) {
             val d = requireDadb()
             val remote = "/data/local/tmp/dfadb-${System.currentTimeMillis()}.apk"
             try {
                 upload(d, apk, remote, onProgress)
-                installWithFallbacks(d, remote)
+                installWithFallbacks(d, remote, name)
             } finally {
                 runCatching { d.shell("rm -f '$remote'") }
             }
         }
 
     /**
-     * Some vendor firmwares refuse plain `pm install` from adb (e.g. "Not allowed to install apk.") but may accept
-     * the same APK when it claims the system installer, as on-device installs do, when it is streamed through stdin
-     * like newer `adb install`, or without the downgrade flag. Every attempt is reported so the user sees what the
-     * device answered.
+     * Some vendor firmwares refuse `pm install` from adb (e.g. "Not allowed to install apk.") while installs started
+     * on the device itself go through. So after plain `pm install` this tries, in order: as the system installer's
+     * own uid via `su` (silent, like an on-device install), claiming the system installer from the shell, streaming
+     * through stdin like newer `adb install`, and without the downgrade flag. Every attempt is reported.
+     * As a last resort the APK is left in Download and, with `su`, the device's installer screen is opened for it.
      */
-    private fun installWithFallbacks(d: Dadb, remote: String): CommandResult {
+    private fun installWithFallbacks(d: Dadb, remote: String, name: String): CommandResult {
         val first = d.shell("pm install -r -d '$remote'")
         if (installSucceeded(first.exitCode, first.allOutput)) return CommandResult(first.allOutput.trimEnd(), 0)
 
         val installer = d.shell("pm list packages packageinstaller").output.lines()
             .map { it.removePrefix("package:").trim() }
             .let { pkgs -> SYSTEM_INSTALLERS.firstOrNull { it in pkgs } ?: pkgs.firstOrNull { it.isNotEmpty() } }
+        val su = d.shell("su 0 id -u 2>/dev/null").output.trim() == "0"
         val i = installer?.let { "-i $it " }.orEmpty()
         val attempts = buildList {
-            if (installer != null) add("pm install -r -d $i'$remote'")
-            add("pm install -r -d $i-S \$(stat -c %s '$remote') < '$remote'")
-            add("pm install -r $i'$remote'")
+            if (su && installer != null) {
+                add(
+                    "su <uid $installer> pm install -r -d $i<apk>" to
+                        "u=\$(dumpsys package $installer 2>/dev/null | grep -m1 -o 'userId=[0-9]*' | cut -d= -f2); " +
+                        "chmod 644 '$remote' 2>/dev/null; su \$u pm install -r -d $i'$remote'",
+                )
+            }
+            if (installer != null) add("pm install -r -d $i<apk>" to "pm install -r -d $i'$remote'")
+            add("pm install -r -d $i-S <size> < <apk>" to "pm install -r -d $i-S \$(stat -c %s '$remote') < '$remote'")
+            add("pm install -r $i<apk>" to "pm install -r $i'$remote'")
         }
-        val log = StringBuilder("$ pm install -r -d\n${first.allOutput.trim()}")
-        for (cmd in attempts) {
+        val log = StringBuilder("$ pm install -r -d <apk>\n${first.allOutput.trim()}")
+        for ((label, cmd) in attempts) {
             val r = d.shell(cmd)
-            log.append("\n\n$ ").append(cmd.replace(remote, "<apk>")).append('\n').append(r.allOutput.trim())
+            log.append("\n\n$ ").append(label).append('\n').append(r.allOutput.trim())
             if (installSucceeded(r.exitCode, r.allOutput)) return CommandResult(log.toString(), 0)
         }
         val logcat = runCatching {
             d.shell("logcat -d -t 400 | grep -iE 'install|PackageManager' | tail -n 15").output.trim()
         }.getOrDefault("")
         if (logcat.isNotEmpty()) log.append("\n\nlogcat:\n").append(logcat)
+
+        // Kept on purpose: the user installs it from here by hand.
+        val shared = "/sdcard/Download/" + name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val copied = d.shell("cp '$remote' '$shared' && chmod 644 '$shared'").exitCode == 0
+        log.append("\n\n")
+        if (!copied) return CommandResult(log.append("Не удалось скопировать APK в $shared").toString(), 1)
+        val ui = su && installer != null && d.shell(
+            "su 0 am start -n $installer/com.android.packageinstaller.PackageInstallerActivity " +
+                "-a android.intent.action.VIEW -d 'file://$shared' -t application/vnd.android.package-archive -f 0x10000000",
+        ).allOutput.let { !it.contains("Error") && !it.contains("Exception") }
+        log.append(
+            if (ui) "APK скопирован в $shared. На экране ГУ открыт системный установщик: подтверди установку там."
+            else "APK скопирован в $shared. Открой его на ГУ в файловом менеджере и установи.",
+        )
         return CommandResult(log.toString(), 1)
     }
 

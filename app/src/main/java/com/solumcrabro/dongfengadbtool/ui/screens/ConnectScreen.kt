@@ -54,6 +54,7 @@ import com.solumcrabro.dongfengadbtool.data.Prefs
 import com.solumcrabro.dongfengadbtool.data.SavedDevice
 import com.solumcrabro.dongfengadbtool.ui.Bad
 import com.solumcrabro.dongfengadbtool.ui.BigButton
+import com.solumcrabro.dongfengadbtool.ui.ConfirmDialog
 import com.solumcrabro.dongfengadbtool.ui.Mono
 import com.solumcrabro.dongfengadbtool.ui.Muted
 import com.solumcrabro.dongfengadbtool.ui.Ok
@@ -126,6 +127,15 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var rootMessage by mutableStateOf<String?>(null)
         private set
+
+    /** `target` is empty for a normal reboot or `recovery`. adbd goes down with the device; auto-connect brings it back. */
+    fun reboot(target: String) {
+        rootMessage = null
+        viewModelScope.launch {
+            rootMessage = runCatching { tool.adb.run("reboot $target".trim()) }
+                .fold({ "Перезагружаю…" }, { "Перезагружаю… (${it.describe()})" })
+        }
+    }
 
     fun setRoot(enable: Boolean) {
         if (rootBusy) return
@@ -233,6 +243,7 @@ fun ConnectScreen(vm: ConnectViewModel) {
         else -> null
     }
     var editing by remember { mutableStateOf<Pair<Int?, SavedDevice>?>(null) }
+    var rebootTarget by remember { mutableStateOf<String?>(null) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -261,6 +272,10 @@ fun ConnectScreen(vm: ConnectViewModel) {
                             Text(if (s.info.root) "# Выйти из root" else "# Подключиться как root")
                         }
                         if (vm.rootBusy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    }
+                    Row {
+                        TextButton(onClick = { rebootTarget = "" }, enabled = !vm.rootBusy) { Text("⟳ Перезагрузить") }
+                        TextButton(onClick = { rebootTarget = "recovery" }, enabled = !vm.rootBusy) { Text("⟳ В recovery") }
                     }
                     if (s.address != Prefs.HEAD_UNIT.address) {
                         val saved = vm.devices.any { it.address == s.address }
@@ -351,6 +366,18 @@ fun ConnectScreen(vm: ConnectViewModel) {
                 color = Muted,
             )
         }
+    }
+
+    rebootTarget?.let { target ->
+        ConfirmDialog(
+            title = if (target.isEmpty()) "Перезагрузить устройство?" else "Перезагрузить в recovery?",
+            text = if (target.isEmpty()) "Связь пропадёт, после загрузки приложение переподключится само, если включено автоподключение."
+            else "Устройство загрузится в меню recovery. Там есть сброс до заводских настроек (Wipe data / factory reset). " +
+                "Управление в recovery обычно кнопками устройства, а не через ADB.",
+            confirm = "Перезагрузить",
+            onConfirm = { vm.reboot(target) },
+            onDismiss = { rebootTarget = null },
+        )
     }
 
     editing?.let { (index, device) ->
