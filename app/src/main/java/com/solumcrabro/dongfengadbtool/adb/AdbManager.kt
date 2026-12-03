@@ -313,49 +313,59 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
      *
      * dadb checksums its whole per-stream packet buffer instead of only the bytes sent, which Android 8
      * adbd rejects for a short packet following a longer one. So every stream carries packets of one
-     * size only, and the short tail goes through its own fresh stream.
+     * size only, and the short tail goes through its own fresh stream. A segment that stops growing on
+     * the device is rolled back and resent in smaller segments.
      */
     private fun upload(d: Dadb, file: File, remote: String, onProgress: (Long, Long) -> Unit) {
         val size = file.length()
         val buf = ByteArray(UPLOAD_PACKET)
         var sent = 0L
+        var perSegment = UPLOAD_SEGMENT_PACKETS
         onProgress(0, size)
-        file.inputStream().buffered().use { input ->
+        java.io.RandomAccessFile(file, "r").use { input ->
             while (sent < size) {
-                val packets = minOf((size - sent) / UPLOAD_PACKET, UPLOAD_SEGMENT_PACKETS.toLong()).toInt()
+                val packets = minOf((size - sent) / UPLOAD_PACKET, perSegment.toLong()).toInt()
                 val packetSize = if (packets > 0) UPLOAD_PACKET else (size - sent).toInt()
                 val count = if (packets > 0) packets else 1
-                d.open("exec:cat >> '$remote'").use { stream ->
+                val target = sent + count.toLong() * packetSize
+                input.seek(sent)
+                val landed = d.open("exec:cat >> '$remote'").use { stream ->
                     repeat(count) {
-                        input.readFully(buf, packetSize)
+                        input.readFully(buf, 0, packetSize)
                         stream.sink.write(buf, 0, packetSize)
                         stream.sink.flush()
                     }
-                    sent += count.toLong() * packetSize
                     // adbd drops data still queued for `cat` once the stream is closed.
-                    awaitRemoteSize(d, remote, sent)
+                    awaitRemoteSize(d, remote, target)
                 }
-                onProgress(sent, size)
+                if (landed == target) {
+                    sent = target
+                    onProgress(sent, size)
+                    continue
+                }
+                // Some adbd builds (seen on an Android TV box) lose data when many packets arrive unacknowledged:
+                // roll back to the last complete segment and continue with smaller ones.
+                if (perSegment == 1) throw IllegalStateException("APK не дошёл до устройства целиком ($landed из $target байт)")
+                perSegment = maxOf(1, perSegment / 4)
+                val rolledBack = d.shell("truncate -s $sent '$remote' && stat -c %s '$remote'").output.trim().toLongOrNull()
+                if (rolledBack != sent) throw IllegalStateException("APK не дошёл до устройства целиком ($landed из $target байт)")
             }
         }
     }
 
-    private fun java.io.InputStream.readFully(buf: ByteArray, length: Int) {
-        var read = 0
-        while (read < length) {
-            val n = read(buf, read, length - read)
-            if (n < 0) throw java.io.EOFException("APK изменился во время отправки")
-            read += n
-        }
-    }
-
-    private fun awaitRemoteSize(d: Dadb, remote: String, expected: Long) {
-        val deadline = System.currentTimeMillis() + SEGMENT_TIMEOUT_MS
+    /** Waits until the remote file has [expected] bytes; returns its size, or the size it got stuck at. */
+    private fun awaitRemoteSize(d: Dadb, remote: String, expected: Long): Long {
+        var last = -1L
+        var lastChange = System.currentTimeMillis()
         while (true) {
             val actual = d.shell("stat -c %s '$remote' 2>/dev/null").output.trim().toLongOrNull() ?: 0
-            if (actual == expected) return
-            if (System.currentTimeMillis() > deadline) {
-                throw IllegalStateException("APK не дошёл до ГУ целиком ($actual из $expected байт)")
+            if (actual == expected) return actual
+            val now = System.currentTimeMillis()
+            if (actual != last) {
+                last = actual
+                lastChange = now
+            } else if (now - lastChange > SEGMENT_STALL_MS) {
+                return actual
             }
             Thread.sleep(30)
         }
@@ -443,7 +453,7 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
 
         fun installSucceeded(exitCode: Int, output: String) = exitCode == 0 && output.contains("Success")
         private const val UPLOAD_SEGMENT_PACKETS = 64
-        private const val SEGMENT_TIMEOUT_MS = 20_000L
+        private const val SEGMENT_STALL_MS = 3_000L
         private const val CONNECT_TIMEOUT_MS = 5_000
         private const val PROBE_TIMEOUT_MS = 8_000L
         private const val WATCHDOG_PERIOD_MS = 5_000L
