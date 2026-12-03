@@ -5,6 +5,7 @@ import com.solumcrabro.dongfengadbtool.adb.AdbScanner
 import com.solumcrabro.dongfengadbtool.adb.Subnet
 import com.solumcrabro.dongfengadbtool.adb.Utf8Decoder
 import com.solumcrabro.dongfengadbtool.ui.screens.AppsViewModel
+import com.solumcrabro.dongfengadbtool.ui.screens.ConnectViewModel
 import com.solumcrabro.dongfengadbtool.ui.screens.LogcatViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -60,6 +61,12 @@ class ParsingTest {
         val s = AppsViewModel.grantAllScript(d)
         assertTrue(s.contains("android.permission.READ_LOGS"))
         assertTrue(s.contains("appops set 'x.y' SYSTEM_ALERT_WINDOW allow"))
+    }
+
+    @Test
+    fun parsesWmDensity() {
+        assertEquals(160 to null, ConnectViewModel.parseDensity("Physical density: 160"))
+        assertEquals(160 to 200, ConnectViewModel.parseDensity("Physical density: 160\nOverride density: 200\n"))
     }
 
     @Test

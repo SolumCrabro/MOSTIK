@@ -67,6 +67,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+data class DisplaySettings(val physical: Int?, val density: Int?, val fontScale: Float)
+
 class ConnectViewModel(app: Application) : AndroidViewModel(app) {
     private val tool = app as AdbToolApp
     val state = tool.adb.state
@@ -84,6 +86,10 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var statsLoading by mutableStateOf(false)
         private set
+    var display by mutableStateOf<DisplaySettings?>(null)
+        private set
+    var displayBusy by mutableStateOf(false)
+        private set
 
     var scanPorts by mutableStateOf(tool.prefs.scanPorts)
     var subnets by mutableStateOf<List<Subnet>>(emptyList())
@@ -99,7 +105,11 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             state.map { (it as? ConnectionState.Connected)?.address }.distinctUntilChanged().collect { address ->
                 stats = null
-                if (address != null) refreshStats()
+                display = null
+                if (address != null) {
+                    refreshStats()
+                    changeDisplay(null)
+                }
             }
         }
         subnets = AdbScanner.subnets()
@@ -178,6 +188,32 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Runs `command` (if any) on the device, then re-reads its DPI and font scale. */
+    fun changeDisplay(command: String?) {
+        viewModelScope.launch {
+            displayBusy = true
+            val address = (state.value as? ConnectionState.Connected)?.address
+            try {
+                command?.let { tool.adb.run(it) }
+                val r = tool.adb.run("wm density; echo '---'; settings get system font_scale").output
+                val (physical, override) = parseDensity(r.substringBefore("---"))
+                // Another device may have been connected meanwhile.
+                if ((state.value as? ConnectionState.Connected)?.address != address) return@launch
+                display = DisplaySettings(physical, override ?: physical, r.substringAfter("---").trim().toFloatOrNull() ?: 1f)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                display = null
+            } finally {
+                displayBusy = false
+            }
+        }
+    }
+
+    fun setDensity(value: Int?) = changeDisplay(if (value == null) "wm density reset" else "wm density $value")
+
+    fun setFontScale(value: Float) = changeDisplay("settings put system font_scale ${String.format(Locale.US, "%.2f", value)}")
+
     /** Opens an already saved address for editing, keeping its name, instead of adding a duplicate. */
     fun editFor(host: String, port: Int, name: String): Pair<Int?, SavedDevice> {
         val index = devices.indexOfFirst { it.host == host && it.port == port }
@@ -231,6 +267,14 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
 
     val scanning get() = scanProgress != null
 
+
+    companion object {
+        /** `wm density` prints "Physical density: 160" and, when changed, "Override density: 200". */
+        fun parseDensity(text: String): Pair<Int?, Int?> {
+            fun find(label: String) = Regex("""$label density:\s*(\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()
+            return find("Physical") to find("Override")
+        }
+    }
 }
 
 @Composable
@@ -295,6 +339,7 @@ fun ConnectScreen(vm: ConnectViewModel) {
                 UsageCard("ОЗУ", vm.stats?.ram, vm.statsLoading, vm::refreshStats, Modifier.weight(1f))
                 UsageCard("Память", vm.stats?.storage, vm.statsLoading, vm::refreshStats, Modifier.weight(1f))
             }
+            DisplayCard(vm)
         }
 
         SectionCard("Избранные устройства") {
@@ -542,6 +587,35 @@ private fun UsageCard(title: String, usage: Usage?, loading: Boolean, onRefresh:
             Text("Свободно ${size(usage.freeKb)}", style = MaterialTheme.typography.bodySmall)
             Text("Занято ${size(usage.usedKb)} из ${size(usage.totalKb)}", color = Muted, style = MaterialTheme.typography.bodySmall)
         }
+    }
+}
+
+@Composable
+private fun DisplayCard(vm: ConnectViewModel) {
+    val d = vm.display
+    val idle = !vm.displayBusy && d != null
+    SectionCard("Экран") {
+        if (d == null) {
+            Text(if (vm.displayBusy) "Загрузка…" else "Нет данных", color = Muted)
+        } else {
+            val dpi = d.density ?: 160
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("DPI $dpi" + (d.physical?.takeIf { it != dpi }?.let { " (родной $it)" } ?: ""), Modifier.weight(1f))
+                TextButton({ vm.setDensity((dpi - 10).coerceAtLeast(72)) }, enabled = idle) { Text("−", fontSize = 18.sp) }
+                TextButton({ vm.setDensity((dpi + 10).coerceAtMost(640)) }, enabled = idle) { Text("+", fontSize = 18.sp) }
+                TextButton({ vm.setDensity(null) }, enabled = idle && d.physical != dpi) { Text("Сбросить") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Шрифт ×" + String.format(Locale.US, "%.2f", d.fontScale), Modifier.weight(1f))
+                TextButton({ vm.setFontScale((d.fontScale - 0.05f).coerceAtLeast(0.5f)) }, enabled = idle) { Text("−", fontSize = 18.sp) }
+                TextButton({ vm.setFontScale((d.fontScale + 0.05f).coerceAtMost(2f)) }, enabled = idle) { Text("+", fontSize = 18.sp) }
+                TextButton({ vm.setFontScale(1f) }, enabled = idle && d.fontScale != 1f) { Text("Сбросить") }
+            }
+        }
+        Text(
+            "Масштаб всей системы: меньше DPI — больше влезает на экран. Сохраняется после перезагрузки, вернуть — «Сбросить».",
+            color = Muted, style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 
