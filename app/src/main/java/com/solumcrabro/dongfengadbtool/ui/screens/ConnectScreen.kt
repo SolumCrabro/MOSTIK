@@ -602,7 +602,7 @@ private fun DisplayCard(vm: ConnectViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("DPI $dpi" + (d.physical?.takeIf { it != dpi }?.let { " (родной $it)" } ?: ""), Modifier.weight(1f))
                 TextButton({ vm.setDensity((dpi - 10).coerceAtLeast(72)) }, enabled = idle) { Text("−", fontSize = 18.sp) }
-                TextButton({ vm.setDensity((dpi + 10).coerceAtMost(640)) }, enabled = idle) { Text("+", fontSize = 18.sp) }
+                TextButton({ vm.setDensity((dpi + 10).coerceAtMost(maxOf(640, dpi))) }, enabled = idle) { Text("+", fontSize = 18.sp) }
                 TextButton({ vm.setDensity(null) }, enabled = idle && d.physical != dpi) { Text("Сбросить") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
