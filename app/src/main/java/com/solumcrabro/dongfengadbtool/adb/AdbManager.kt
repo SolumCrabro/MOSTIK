@@ -314,7 +314,7 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
      * dadb checksums its whole per-stream packet buffer instead of only the bytes sent, which Android 8
      * adbd rejects for a short packet following a longer one. So every stream carries packets of one
      * size only, and the short tail goes through its own fresh stream. A segment that stops growing on
-     * the device is rolled back and resent in smaller segments.
+     * the device restarts the upload into a fresh file with smaller segments.
      */
     private fun upload(d: Dadb, file: File, remote: String, onProgress: (Long, Long) -> Unit) {
         val size = file.length()
@@ -344,11 +344,14 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
                     continue
                 }
                 // Some adbd builds (seen on an Android TV box) lose data when many packets arrive unacknowledged:
-                // roll back to the last complete segment and continue with smaller ones.
+                // start over with smaller segments. The stalled `cat` may still flush late bytes into its open fd,
+                // so the file is unlinked and recreated rather than truncated.
                 if (perSegment == 1) throw IllegalStateException("APK не дошёл до устройства целиком ($landed из $target байт)")
                 perSegment = maxOf(1, perSegment / 4)
-                val rolledBack = d.shell("truncate -s $sent '$remote' && stat -c %s '$remote'").output.trim().toLongOrNull()
-                if (rolledBack != sent) throw IllegalStateException("APK не дошёл до устройства целиком ($landed из $target байт)")
+                val cleared = d.shell("rm -f '$remote' && [ ! -e '$remote' ] && echo ok").output.trim()
+                if (cleared != "ok") throw IllegalStateException("APK не дошёл до устройства целиком ($landed из $target байт)")
+                sent = 0
+                onProgress(sent, size)
             }
         }
     }
