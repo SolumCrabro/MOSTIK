@@ -2,6 +2,7 @@ package com.solumcrabro.dongfengadbtool.ui.screens
 
 import android.app.Application
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +38,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -214,6 +217,13 @@ fun TerminalScreen(vm: TerminalViewModel) {
     var editing by remember { mutableStateOf<Pair<Int?, QuickCommand>?>(null) }
     var confirm by remember { mutableStateOf<String?>(null) }
     var templatesOpen by remember { mutableStateOf(false) }
+    var savedOpen by remember { mutableStateOf(false) }
+
+    /** Opens the save dialog, or the existing saved entry if this exact command is already there. */
+    fun saveCommand(cmd: String) {
+        val index = vm.quickCommands.indexOfFirst { it.command == cmd }
+        editing = if (index >= 0) index to vm.quickCommands[index] else null to QuickCommand("", cmd)
+    }
 
     val last = vm.entries.lastOrNull()
     LaunchedEffect(vm.entries.size, last?.output?.length) {
@@ -262,13 +272,29 @@ fun TerminalScreen(vm: TerminalViewModel) {
             ) {
                 if (vm.entries.isEmpty()) item {
                     Text(
-                        "Команды выполняются на ГУ как в adb shell. Нажатие на кнопку сверху — выполнить, долгое нажатие — изменить. `clear` — очистить экран.",
+                        "Команды выполняются на ГУ как в adb shell. Нажатие на кнопку сверху — выполнить, долгое нажатие — изменить. " +
+                            "☆ у выполненной команды — сохранить её с названием и описанием, ☰ внизу — список сохранённых. `clear` — очистить экран.",
                         color = Muted,
                     )
                 }
                 items(vm.entries) { e ->
                     Column {
-                        Text("${e.cwd} $ ${e.command}", color = MaterialTheme.colorScheme.secondary, fontFamily = Mono, fontSize = 13.sp)
+                        Row(verticalAlignment = Alignment.Top) {
+                            Text(
+                                "${e.cwd} $ ${e.command}",
+                                Modifier.weight(1f),
+                                color = MaterialTheme.colorScheme.secondary, fontFamily = Mono, fontSize = 13.sp,
+                            )
+                            if (e.finished) {
+                                val saved = vm.quickCommands.any { it.command == e.command }
+                                Text(
+                                    if (saved) "★" else "☆",
+                                    Modifier.clickable { saveCommand(e.command) }.padding(horizontal = 10.dp, vertical = 2.dp),
+                                    color = if (saved) MaterialTheme.colorScheme.primary else Muted,
+                                    fontSize = 20.sp,
+                                )
+                            }
+                        }
                         if (e.output.isNotEmpty()) Text(e.output, fontFamily = Mono, fontSize = 12.sp)
                         val code = e.exitCode
                         if (e.finished && code != null && code != 0) Text("код выхода: $code", color = Bad, fontSize = 12.sp)
@@ -293,6 +319,7 @@ fun TerminalScreen(vm: TerminalViewModel) {
                     }
                 }
             }
+            FilledTonalIconButton(onClick = { savedOpen = true }) { Text("☰") }
             FilledTonalIconButton(onClick = vm::historyUp) { Text("▲") }
             FilledTonalIconButton(onClick = vm::historyDown) { Text("▼") }
         }
@@ -328,6 +355,16 @@ fun TerminalScreen(vm: TerminalViewModel) {
         ConfirmDialog("Выполнить?", cmd, "Выполнить", { vm.execute(cmd) }, { confirm = null })
     }
 
+    if (savedOpen) {
+        SavedCommandsDialog(
+            commands = vm.quickCommands,
+            onPick = { savedOpen = false; vm.setInput(it.command) },
+            onRun = { savedOpen = false; runChecked(it.command) },
+            onEdit = { index -> editing = index to vm.quickCommands[index] },
+            onDismiss = { savedOpen = false },
+        )
+    }
+
     editing?.let { (index, qc) ->
         QuickCommandDialog(
             initial = qc,
@@ -349,12 +386,14 @@ private fun QuickCommandDialog(
 ) {
     var label by remember { mutableStateOf(initial.label) }
     var command by remember { mutableStateOf(initial.command) }
+    var description by remember { mutableStateOf(initial.description) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isNew) "Новая кнопка" else "Кнопка") },
+        title = { Text(if (isNew) "Сохранить команду" else "Команда") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(label, { label = it }, label = { Text("Название") }, singleLine = true)
+                OutlinedTextField(description, { description = it }, label = { Text("Описание") }, maxLines = 4)
                 OutlinedTextField(
                     command, { command = it }, label = { Text("Команда") },
                     keyboardOptions = CommandKeyboard,
@@ -364,7 +403,7 @@ private fun QuickCommandDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(QuickCommand(label.trim().ifEmpty { command.take(16) }, command.trim())) },
+                onClick = { onSave(QuickCommand(label.trim().ifEmpty { command.trim().take(16) }, command.trim(), description.trim())) },
                 enabled = command.isNotBlank(),
             ) { Text("Сохранить") }
         },
@@ -374,5 +413,50 @@ private fun QuickCommandDialog(
                 TextButton(onClick = onDismiss) { Text("Отмена") }
             }
         },
+    )
+}
+
+@Composable
+private fun SavedCommandsDialog(
+    commands: List<QuickCommand>,
+    onPick: (QuickCommand) -> Unit,
+    onRun: (QuickCommand) -> Unit,
+    onEdit: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val q = query.trim()
+    val shown = commands.withIndex().filter { (_, c) ->
+        q.isEmpty() || listOf(c.label, c.description, c.command).any { it.contains(q, ignoreCase = true) }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Сохранённые команды") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Поиск") }, singleLine = true)
+                if (shown.isEmpty()) Text("Ничего нет. Нажми ☆ у выполненной команды, чтобы сохранить её.", color = Muted)
+                LazyColumn(Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(shown, key = { it.index }) { (index, c) ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onPick(c) }, onLongClick = { onEdit(index) }),
+                        ) {
+                            Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(c.label, fontWeight = FontWeight.Bold)
+                                    if (c.description.isNotBlank()) Text(c.description, color = Muted, fontSize = 13.sp)
+                                    Text(c.command, fontFamily = Mono, fontSize = 12.sp, maxLines = 3, color = MaterialTheme.colorScheme.secondary)
+                                }
+                                TextButton(onClick = { onEdit(index) }) { Text("✎") }
+                                TextButton(onClick = { onRun(c) }) { Text("▶") }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
     )
 }

@@ -1,9 +1,12 @@
 package com.solumcrabro.dongfengadbtool
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.clickable
@@ -66,6 +69,16 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent { AdbToolTheme { App() } }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+                .launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val app = application as AdbToolApp
+        if (ConnectionService.shouldRun(app.adb.state.value, app.prefs.autoConnect)) ConnectionService.start(this)
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
