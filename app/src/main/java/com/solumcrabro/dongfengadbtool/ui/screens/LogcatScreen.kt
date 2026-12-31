@@ -86,7 +86,6 @@ class LogcatViewModel(app: Application) : AndroidViewModel(app) {
     fun updatePackageFilter(value: String) {
         packageFilter = value
         if (value.isBlank()) onlyPackage = false
-        else tool.prefs.lastPackage = value.trim()
     }
 
     fun start() {
