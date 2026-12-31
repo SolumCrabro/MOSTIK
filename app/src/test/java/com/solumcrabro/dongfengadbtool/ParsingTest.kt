@@ -8,6 +8,7 @@ import com.solumcrabro.dongfengadbtool.ui.AccentPreset
 import com.solumcrabro.dongfengadbtool.ui.screens.AppsViewModel
 import com.solumcrabro.dongfengadbtool.ui.screens.ConnectViewModel
 import com.solumcrabro.dongfengadbtool.ui.screens.LogcatViewModel
+import com.solumcrabro.dongfengadbtool.ui.screens.TerminalViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -134,5 +135,13 @@ class ParsingTest {
         assertEquals(AccentPreset.Sky, AccentPreset.fromId("sky"))
         assertEquals(AccentPreset.Amber, AccentPreset.fromId("unknown"))
         assertEquals(AccentPreset.Amber, AccentPreset.fromId(null))
+    }
+
+    @Test
+    fun safePackageRejectsShellInjection() {
+        assertEquals("com.example.app_1", TerminalViewModel.safePackage("com.example.app_1"))
+        assertEquals("<пакет>", TerminalViewModel.safePackage("com.a; rm -rf /"))
+        assertEquals("<пакет>", TerminalViewModel.safePackage("com.a\$(id)"))
+        assertEquals("<пакет>", TerminalViewModel.safePackage(""))
     }
 }

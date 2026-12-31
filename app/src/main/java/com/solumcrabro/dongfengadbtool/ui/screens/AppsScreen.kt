@@ -186,7 +186,7 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun open(pkg: String) {
-        tool.prefs.lastPackage = pkg
+        if (TerminalViewModel.isValidPackage(pkg)) tool.prefs.lastPackage = pkg
         detail = AppDetail(pkg, "", "", "", "", emptyList(), emptyMap(), "")
         loadDetail(pkg)
     }

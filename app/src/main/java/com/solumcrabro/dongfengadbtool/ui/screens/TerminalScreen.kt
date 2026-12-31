@@ -93,7 +93,18 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
     private var historyIndex = history.size
     private var job: Job? = null
 
-    val targetPackage get() = tool.prefs.lastPackage.ifBlank { "<пакет>" }
+    val targetPackage get() = safePackage(tool.prefs.lastPackage)
+
+    companion object {
+        private val PKG_RE = Regex("^[A-Za-z0-9._]+$")
+
+        fun isValidPackage(pkg: String): Boolean = pkg.isNotEmpty() && PKG_RE.matches(pkg)
+
+        fun safePackage(raw: String): String {
+            val trimmed = raw.trim()
+            return if (isValidPackage(trimmed)) trimmed else "<пакет>"
+        }
+    }
 
     fun submit() {
         val cmd = input.text.trim()
