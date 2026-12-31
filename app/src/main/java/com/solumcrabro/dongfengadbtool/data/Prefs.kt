@@ -25,9 +25,13 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_AUTO, true)
         set(value) = sp.edit().putBoolean(KEY_AUTO, value).apply()
 
-    var launcherPackage: String
-        get() = sp.getString(KEY_LAUNCHER, DEFAULT_LAUNCHER) ?: DEFAULT_LAUNCHER
-        set(value) = sp.edit().putString(KEY_LAUNCHER, value).apply()
+    var accentId: String
+        get() = sp.getString(KEY_ACCENT, DEFAULT_ACCENT) ?: DEFAULT_ACCENT
+        set(value) = sp.edit().putString(KEY_ACCENT, value).apply()
+
+    var lastPackage: String
+        get() = sp.getString(KEY_LAST_PACKAGE, "") ?: ""
+        set(value) = sp.edit().putString(KEY_LAST_PACKAGE, value).apply()
 
     var history: List<String>
         get() = sp.getString(KEY_HISTORY, null)?.let { json ->
@@ -46,7 +50,6 @@ class Prefs(context: Context) {
             JSONArray(value.map { JSONObject().put("l", it.label).put("c", it.command).put("d", it.description) }).toString(),
         ).apply()
 
-    /** User-saved devices; the head unit ([HEAD_UNIT]) is always listed first and is not stored here. */
     var devices: List<SavedDevice>
         get() = sp.getString(KEY_DEVICES, null)?.let { json ->
             JSONArray(json).let { a ->
@@ -63,32 +66,32 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putString(KEY_SCAN_PORTS, value).apply()
 
     companion object {
-        const val DEFAULT_HOST = "192.168.49.1"
-        const val DEFAULT_PORT = 5578
-        const val DEFAULT_LAUNCHER = "com.dongfeng.shine.launcher"
+        const val DEFAULT_HOST = ""
+        const val DEFAULT_PORT = 5555
+        const val DEFAULT_ACCENT = "amber"
+        const val DEFAULT_SCAN_PORTS = "5555"
         private const val MAX_HISTORY = 200
         private const val KEY_HOST = "host"
         private const val KEY_PORT = "port"
         private const val KEY_AUTO = "auto_connect"
-        private const val KEY_LAUNCHER = "launcher_package"
+        private const val KEY_ACCENT = "accent"
+        private const val KEY_LAST_PACKAGE = "last_package"
         private const val KEY_HISTORY = "history"
         private const val KEY_QUICK = "quick_commands"
         private const val KEY_DEVICES = "devices"
         private const val KEY_SCAN_PORTS = "scan_ports"
-        const val DEFAULT_SCAN_PORTS = "5555, 5578"
-        val HEAD_UNIT = SavedDevice("ГУ DongFeng", DEFAULT_HOST, DEFAULT_PORT)
 
         val DEFAULT_QUICK = listOf(
-            QuickCommand("Прошивка", "getprop ro.build.display.id; getprop ro.build.version.release"),
-            QuickCommand("Верхнее окно", "dumpsys activity activities | grep -E 'mResumedActivity|mFocusedActivity'"),
-            QuickCommand("Домой", "input keyevent KEYCODE_HOME"),
-            QuickCommand("Назад", "input keyevent KEYCODE_BACK"),
-            QuickCommand("Лаунчер по умолч.", "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME"),
-            QuickCommand("Процессы лаунчера", "ps -A | grep -i launcher"),
-            QuickCommand("Память", "free -m 2>/dev/null || cat /proc/meminfo | head -5"),
-            QuickCommand("Диск", "df -h /data /sdcard"),
-            QuickCommand("Сеть", "ifconfig p2p0; ifconfig wlan0"),
-            QuickCommand("Перезагрузка ГУ", "reboot"),
+            QuickCommand("Прошивка", "getprop ro.build.display.id; getprop ro.build.version.release", "Сборка прошивки и версия Android"),
+            QuickCommand("Модель", "getprop ro.product.model; getprop ro.product.device", "Модель и кодовое имя устройства"),
+            QuickCommand("Верхнее окно", "dumpsys activity activities | grep -E 'mResumedActivity|mFocusedActivity'", "Текущее приложение на экране"),
+            QuickCommand("Домой", "input keyevent KEYCODE_HOME", "Нажать кнопку «Домой»"),
+            QuickCommand("Назад", "input keyevent KEYCODE_BACK", "Нажать кнопку «Назад»"),
+            QuickCommand("Экран", "wm size; wm density", "Разрешение и DPI экрана"),
+            QuickCommand("Память", "free -m 2>/dev/null || cat /proc/meminfo | head -5", "Использование ОЗУ"),
+            QuickCommand("Диск", "df -h /data /sdcard", "Свободное место в памяти"),
+            QuickCommand("Сеть", "ip -4 addr show | grep -E 'inet |^[0-9]+:'", "IP-адреса сетевых интерфейсов"),
+            QuickCommand("Ребут", "reboot", "Перезагрузить устройство"),
         )
     }
 }

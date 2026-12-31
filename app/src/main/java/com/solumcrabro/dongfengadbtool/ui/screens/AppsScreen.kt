@@ -8,28 +8,30 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,9 +44,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
@@ -55,19 +59,26 @@ import com.solumcrabro.dongfengadbtool.adb.ConnectionState
 import com.solumcrabro.dongfengadbtool.adb.describe
 import com.solumcrabro.dongfengadbtool.ui.Bad
 import com.solumcrabro.dongfengadbtool.ui.BigButton
+import com.solumcrabro.dongfengadbtool.ui.BtnBg
+import com.solumcrabro.dongfengadbtool.ui.ButtonShape
+import com.solumcrabro.dongfengadbtool.ui.CardBg
+import com.solumcrabro.dongfengadbtool.ui.CardShape
 import com.solumcrabro.dongfengadbtool.ui.ConfirmDialog
+import com.solumcrabro.dongfengadbtool.ui.DeepBg
 import com.solumcrabro.dongfengadbtool.ui.Mono
+import com.solumcrabro.dongfengadbtool.ui.MostikTextField
 import com.solumcrabro.dongfengadbtool.ui.Muted
 import com.solumcrabro.dongfengadbtool.ui.Ok
 import com.solumcrabro.dongfengadbtool.ui.OutputDialog
 import com.solumcrabro.dongfengadbtool.ui.SectionCard
+import com.solumcrabro.dongfengadbtool.ui.TextPrimary
 import com.solumcrabro.dongfengadbtool.ui.Warn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -107,10 +118,8 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
     val looks = mutableStateMapOf<String, AppLook>()
     private var looksJob: Job? = null
 
-    val launcherPackage get() = tool.prefs.launcherPackage
-
     init {
-        // Another head unit has other apps behind the same package names.
+        // Another device has other apps behind the same package names.
         viewModelScope.launch {
             tool.adb.state.map { (it as? ConnectionState.Connected)?.address }
                 .distinctUntilChanged()
@@ -130,7 +139,7 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Icons are optional: on any failure the list just stays text-only. */
+    /** Icons are optional: on any failure the list keeps letter badges. */
     private fun loadLooks(pkgs: List<String>) {
         looksJob?.cancel()
         looksJob = viewModelScope.launch {
@@ -161,11 +170,10 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
             loading = true
             try {
                 val r = tool.adb.run(if (showAll) "pm list packages" else "pm list packages -3")
-                val launcher = launcherPackage
                 packages = r.output.lineSequence()
                     .map { it.removePrefix("package:").trim() }
                     .filter { it.isNotEmpty() }
-                    .sortedWith(compareBy({ it != launcher }, { it }))
+                    .sorted()
                     .toList()
                 if (!r.ok) output = ActionOutput("pm list packages", r)
                 loadLooks(packages)
@@ -178,6 +186,7 @@ class AppsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun open(pkg: String) {
+        if (TerminalViewModel.isValidPackage(pkg)) tool.prefs.lastPackage = pkg
         detail = AppDetail(pkg, "", "", "", "", emptyList(), emptyMap(), "")
         loadDetail(pkg)
     }
@@ -376,29 +385,43 @@ fun AppsScreen(vm: AppsViewModel) {
     } else {
         Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().padding(12.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BigButton("Установить APK", {
-                    picker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "*/*"))
-                }, Modifier.weight(1f), enabled = vm.busy == null)
+                BigButton(
+                    "Установить APK",
+                    { picker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "*/*")) },
+                    Modifier.weight(1f),
+                    enabled = vm.busy == null,
+                )
                 BigButton("Обновить", vm::refresh, tonal = true)
             }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedTextField(
-                    vm.query, { vm.query = it }, Modifier.weight(1f),
-                    placeholder = { Text("Поиск пакета") }, singleLine = true, keyboardOptions = CommandKeyboard,
+                MostikTextField(
+                    value = vm.query,
+                    onValueChange = { vm.query = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = "Поиск пакета",
+                    keyboardOptions = CommandKeyboard,
                 )
-                FilterChip(vm.showAll, vm::toggleAll, label = { Text("Системные") })
+                BigButton(
+                    text = "Системные",
+                    onClick = vm::toggleAll,
+                    tonal = !vm.showAll,
+                )
             }
             if (vm.loading || vm.busy != null) {
-                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-                vm.busy?.let { Text(it, Modifier.padding(horizontal = 12.dp), color = Muted) }
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = BtnBg,
+                )
+                vm.busy?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = Muted, fontSize = 12.sp) }
             }
             val filtered by remember {
                 derivedStateOf {
@@ -408,46 +431,55 @@ fun AppsScreen(vm: AppsViewModel) {
             }
             Text(
                 "Пакетов: ${filtered.size}",
-                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                color = Muted, style = MaterialTheme.typography.bodySmall,
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                color = Muted,
+                fontSize = 13.sp,
             )
             // Item keys would otherwise keep the previously first package in view after reloading.
             val listState = rememberLazyListState()
             LaunchedEffect(vm.packages) { listState.scrollToItem(0) }
-            LazyColumn(Modifier.fillMaxSize(), state = listState) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 items(filtered, key = { it }) { pkg ->
                     val look = vm.looks[pkg]
-                    val ours = pkg == vm.launcherPackage
-                    Row(
-                        Modifier.fillMaxWidth().clickable { vm.open(pkg) }.padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    val label = look?.label.orEmpty()
+                    Surface(
+                        shape = CardShape,
+                        color = CardBg,
+                        modifier = Modifier.fillMaxWidth().clickable { vm.open(pkg) },
                     ) {
-                        AppIcon(look)
-                        Column(Modifier.weight(1f)) {
-                            val label = look?.label.orEmpty()
-                            if (label.isNotBlank()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AppIcon(look = look, fallbackName = label.ifBlank { pkg })
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                if (label.isNotBlank()) {
+                                    Text(
+                                        label,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                                 Text(
-                                    label,
-                                    fontWeight = if (ours) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (ours) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+                                    pkg,
+                                    fontFamily = Mono,
+                                    fontSize = if (label.isNotBlank()) 12.sp else 14.sp,
+                                    color = if (label.isNotBlank()) Muted else TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Text(
-                                pkg,
-                                fontFamily = Mono,
-                                fontSize = if (label.isNotBlank()) 12.sp else 14.sp,
-                                fontWeight = if (ours && label.isBlank()) FontWeight.Bold else FontWeight.Normal,
-                                color = when {
-                                    label.isNotBlank() -> Muted
-                                    ours -> MaterialTheme.colorScheme.secondary
-                                    else -> MaterialTheme.colorScheme.onSurface
-                                },
-                            )
-                            if (ours) Text("наш лаунчер", color = Muted, fontSize = 12.sp)
                         }
                     }
-                    HorizontalDivider()
                 }
             }
         }
@@ -467,92 +499,114 @@ private fun AppDetailScreen(vm: AppsViewModel, d: AppDetail) {
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BigButton("← Назад", vm::close, tonal = true)
+            BigButton("← Назад", vm::close, tonal = true, height = 42.dp)
         }
+
         val look = vm.looks[d.packageName]
-        if (look != null) {
+        SectionCard {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(look, 56)
-                if (look.label.isNotBlank()) Text(look.label, style = MaterialTheme.typography.headlineSmall)
+                AppIcon(look = look, fallbackName = look?.label?.ifBlank { d.packageName } ?: d.packageName, sizeDp = 56)
+                SelectionContainer(Modifier.weight(1f)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if (!look?.label.isNullOrBlank()) {
+                            Text(look!!.label, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                        }
+                        Text(d.packageName, fontSize = 14.sp, fontFamily = Mono, color = if (look?.label.isNullOrBlank()) TextPrimary else Muted)
+                        if (d.versionName.isNotEmpty()) Text("Версия ${d.versionName} (${d.versionCode})", fontSize = 13.sp, color = Muted)
+                        if (d.lastUpdate.isNotEmpty()) Text("Обновлено: ${d.lastUpdate}", fontSize = 12.sp, color = Muted)
+                        if (d.codePath.isNotEmpty()) Text(d.codePath, fontSize = 11.sp, color = Muted, fontFamily = Mono)
+                    }
+                }
             }
-        }
-        SelectionContainer {
-            Column {
-                Text(d.packageName, style = MaterialTheme.typography.titleLarge, fontFamily = Mono)
-                if (d.versionName.isNotEmpty()) Text("Версия ${d.versionName} (${d.versionCode})", color = Muted)
-                if (d.lastUpdate.isNotEmpty()) Text("Обновлено: ${d.lastUpdate}", color = Muted)
-                if (d.codePath.isNotEmpty()) Text(d.codePath, color = Muted, fontFamily = Mono, fontSize = 12.sp)
+            if (vm.busy != null) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = BtnBg,
+                )
+                Text(vm.busy ?: "", color = Muted, fontSize = 12.sp)
             }
-        }
-        if (vm.busy != null) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text(vm.busy ?: "", color = Muted)
         }
 
         SectionCard("Отладка") {
             BigButton(
                 "Выдать всё для отладки",
                 { vm.action("Выдача разрешений", AppsViewModel.grantAllScript(d)) },
-                Modifier.fillMaxWidth(), enabled = idle && d.requested.isNotEmpty() || idle && d.versionName.isNotEmpty(),
+                Modifier.fillMaxWidth(),
+                enabled = idle && (d.requested.isNotEmpty() || d.versionName.isNotEmpty()),
             )
             Text(
-                "Все запрошенные разрешения, которые можно выдать через pm grant, READ_LOGS, поверх окон и исключение из оптимизации батареи.",
-                color = Muted, style = MaterialTheme.typography.bodySmall,
+                "Все запрошенные разрешения через pm grant, READ_LOGS, поверх окон и исключение из оптимизации батареи.",
+                color = Muted,
+                fontSize = 12.sp,
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                BigButton("READ_LOGS", { vm.action("READ_LOGS", "pm grant $p android.permission.READ_LOGS") }, enabled = idle, tonal = true)
-                BigButton("Поверх окон", { vm.action("Поверх окон", "appops set $p SYSTEM_ALERT_WINDOW allow && appops get $p SYSTEM_ALERT_WINDOW") }, enabled = idle, tonal = true)
-                BigButton("Сделать домашним", { vm.action("Домашний экран", AppsViewModel.setHomeScript(d.packageName)) }, enabled = idle, tonal = true)
+                BigButton("READ_LOGS", { vm.action("READ_LOGS", "pm grant $p android.permission.READ_LOGS") }, enabled = idle, tonal = true, height = 42.dp)
+                BigButton("Поверх окон", { vm.action("Поверх окон", "appops set $p SYSTEM_ALERT_WINDOW allow && appops get $p SYSTEM_ALERT_WINDOW") }, enabled = idle, tonal = true, height = 42.dp)
+                BigButton("Сделать домашним", { vm.action("Домашний экран", AppsViewModel.setHomeScript(d.packageName)) }, enabled = idle, tonal = true, height = 42.dp)
             }
         }
 
         SectionCard("Управление") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                BigButton("Запустить", { vm.action("Запуск", AppsViewModel.launchScript(d.packageName)) }, enabled = idle)
-                BigButton("Перезапустить", { vm.action("Перезапуск", "am force-stop $p && " + AppsViewModel.launchScript(d.packageName)) }, enabled = idle)
-                BigButton("Остановить", { vm.action("Остановка", "am force-stop $p && echo остановлено") }, enabled = idle, tonal = true)
+                BigButton("Запустить", { vm.action("Запуск", AppsViewModel.launchScript(d.packageName)) }, enabled = idle, height = 42.dp)
+                BigButton("Перезапустить", { vm.action("Перезапуск", "am force-stop $p && " + AppsViewModel.launchScript(d.packageName)) }, enabled = idle, tonal = true, height = 42.dp)
+                BigButton("Остановить", { vm.action("Остановка", "am force-stop $p && echo остановлено") }, enabled = idle, tonal = true, height = 42.dp)
+                BigButton("dumpsys", { vm.action("dumpsys package", "dumpsys package $p") }, enabled = idle, tonal = true, height = 42.dp)
                 BigButton("Очистить данные", {
                     confirm = "Очистить все данные ${d.packageName}?" to { vm.action("Очистка данных", "pm clear $p") }
-                }, enabled = idle, danger = true)
-                BigButton("Удалить", { confirm = "Удалить ${d.packageName} с ГУ?" to { vm.uninstall(d.packageName) } }, enabled = idle, danger = true)
-                BigButton("dumpsys", { vm.action("dumpsys package", "dumpsys package $p") }, enabled = idle, tonal = true)
+                }, enabled = idle, danger = true, height = 42.dp)
+                BigButton("Удалить", {
+                    confirm = "Удалить ${d.packageName} с устройства?" to { vm.uninstall(d.packageName) }
+                }, enabled = idle, danger = true, height = 42.dp)
             }
         }
 
         SectionCard("Разрешения (${d.requested.size})") {
-            Text("Поверх окон: ${d.overlay.ifBlank { "—" }}", fontFamily = Mono, fontSize = 12.sp)
+            Text("Поверх окон: ${d.overlay.ifBlank { "—" }}", fontFamily = Mono, fontSize = 12.sp, color = TextPrimary)
             Text(
-                "«Выдать» — через pm grant, сработает для опасных и отладочных разрешений. Особые (поверх окон, установка, " +
+                "«Выдать» — через pm grant для опасных и отладочных разрешений. Особые (поверх окон, установка, " +
                     "настройки, статистика) переключаются через appops.",
-                color = Muted, style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+                fontSize = 12.sp,
             )
-            if (d.requested.isEmpty()) Text("Нет запрошенных разрешений", color = Muted)
-            d.requested.forEach { perm ->
-                val g = d.granted[perm]
-                val short = perm.removePrefix("android.permission.")
-                val appop = perm in AppsViewModel.APPOP_PERMISSIONS
-                fun set(grant: Boolean) = vm.action(
-                    (if (grant) "Выдать " else "Отозвать ") + short,
-                    AppsViewModel.permissionScript(d.packageName, perm, grant),
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        when (g) { true -> "✓"; false -> "✗"; null -> "·" },
-                        color = when (g) { true -> Ok; false -> Bad; null -> Warn },
-                        modifier = Modifier.padding(end = 8.dp),
+            if (d.requested.isEmpty()) Text("Нет запрошенных разрешений", color = Muted, fontSize = 13.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                d.requested.forEach { perm ->
+                    val g = d.granted[perm]
+                    val short = perm.removePrefix("android.permission.")
+                    val appop = perm in AppsViewModel.APPOP_PERMISSIONS
+                    fun set(grant: Boolean) = vm.action(
+                        (if (grant) "Выдать " else "Отозвать ") + short,
+                        AppsViewModel.permissionScript(d.packageName, perm, grant),
                     )
-                    Text(short, fontFamily = Mono, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    when {
-                        appop -> {
-                            TextButton({ set(true) }, enabled = idle) { Text("Разрешить", fontSize = 12.sp) }
-                            TextButton({ set(false) }, enabled = idle) { Text("Сбросить", fontSize = 12.sp, color = Muted) }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(ButtonShape)
+                            .background(DeepBg)
+                            .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            when (g) { true -> "✓"; false -> "✗"; null -> "·" },
+                            color = when (g) { true -> Ok; false -> Bad; null -> Warn },
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                        Text(short, fontFamily = Mono, fontSize = 12.sp, color = TextPrimary, modifier = Modifier.weight(1f))
+                        when {
+                            appop -> {
+                                TextButton({ set(true) }, enabled = idle) { Text("Разрешить", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
+                                TextButton({ set(false) }, enabled = idle) { Text("Сброс", fontSize = 12.sp, color = Muted) }
+                            }
+                            perm in d.runtime && g == true ->
+                                TextButton({ set(false) }, enabled = idle) { Text("Отозвать", fontSize = 12.sp, color = Bad) }
+                            g != true -> TextButton({ set(true) }, enabled = idle) { Text("Выдать", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
                         }
-                        perm in d.runtime && g == true ->
-                            TextButton({ set(false) }, enabled = idle) { Text("Отозвать", fontSize = 12.sp, color = Bad) }
-                        g != true -> TextButton({ set(true) }, enabled = idle) { Text("Выдать", fontSize = 12.sp) }
                     }
                 }
             }
@@ -565,8 +619,30 @@ private fun AppDetailScreen(vm: AppsViewModel, d: AppDetail) {
 }
 
 @Composable
-private fun AppIcon(look: AppLook?, sizeDp: Int = 44) {
-    Box(Modifier.size(sizeDp.dp)) {
-        look?.icon?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) }
+private fun AppIcon(look: AppLook?, fallbackName: String, sizeDp: Int = 44) {
+    val shape = RoundedCornerShape(12.dp)
+    val icon = look?.icon
+    if (icon != null) {
+        Image(
+            bitmap = icon,
+            contentDescription = null,
+            modifier = Modifier.size(sizeDp.dp).clip(shape),
+        )
+    } else {
+        val letter = fallbackName.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
+        Box(
+            Modifier
+                .size(sizeDp.dp)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                letter,
+                fontSize = (sizeDp * 0.45f).sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
     }
 }

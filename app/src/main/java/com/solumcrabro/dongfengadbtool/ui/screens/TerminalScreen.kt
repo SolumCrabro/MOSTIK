@@ -1,7 +1,9 @@
 package com.solumcrabro.dongfengadbtool.ui.screens
 
 import android.app.Application
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,21 +15,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,8 +40,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -56,9 +57,18 @@ import com.solumcrabro.dongfengadbtool.adb.describe
 import com.solumcrabro.dongfengadbtool.data.QuickCommand
 import com.solumcrabro.dongfengadbtool.ui.Bad
 import com.solumcrabro.dongfengadbtool.ui.BigButton
+import com.solumcrabro.dongfengadbtool.ui.BtnBg
+import com.solumcrabro.dongfengadbtool.ui.BtnBorder
+import com.solumcrabro.dongfengadbtool.ui.ButtonShape
+import com.solumcrabro.dongfengadbtool.ui.CardBg
+import com.solumcrabro.dongfengadbtool.ui.CardShape
 import com.solumcrabro.dongfengadbtool.ui.ConfirmDialog
+import com.solumcrabro.dongfengadbtool.ui.DeepBg
+import com.solumcrabro.dongfengadbtool.ui.DialogShape
 import com.solumcrabro.dongfengadbtool.ui.Mono
+import com.solumcrabro.dongfengadbtool.ui.MostikTextField
 import com.solumcrabro.dongfengadbtool.ui.Muted
+import com.solumcrabro.dongfengadbtool.ui.TextPrimary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -83,7 +93,7 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
     private var historyIndex = history.size
     private var job: Job? = null
 
-    val launcherPackage get() = tool.prefs.launcherPackage
+    val targetPackage get() = safePackage(tool.prefs.lastPackage)
 
     fun submit() {
         val cmd = input.text.trim()
@@ -179,8 +189,14 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
         private const val CWD_MARKER = "\u0001CWD:"
         private const val MAX_ENTRIES = 200
         private const val MAX_OUTPUT = 200_000
+        private val PKG_RE = Regex("^[A-Za-z0-9._]+$")
         private val DANGEROUS = Regex("""^\s*(reboot|rm\s|pm\s+(clear|uninstall)|wipe|svc\s+power)""")
         fun isDangerous(cmd: String) = DANGEROUS.containsMatchIn(cmd)
+        fun isValidPackage(pkg: String): Boolean = pkg.isNotEmpty() && PKG_RE.matches(pkg)
+        fun safePackage(raw: String): String {
+            val trimmed = raw.trim()
+            return if (isValidPackage(trimmed)) trimmed else "<пакет>"
+        }
 
         val TEMPLATES = listOf(
             "pm grant {pkg} android.permission.READ_LOGS",
@@ -234,105 +250,141 @@ fun TerminalScreen(vm: TerminalViewModel) {
         if (TerminalViewModel.isDangerous(cmd)) confirm = cmd else vm.execute(cmd)
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             itemsIndexed(vm.quickCommands) { index, qc ->
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = ButtonShape,
+                    color = BtnBg,
+                    border = BorderStroke(1.dp, BtnBorder),
                     modifier = Modifier.combinedClickable(
                         onClick = { runChecked(qc.command) },
                         onLongClick = { editing = index to qc },
                     ),
                 ) {
-                    Text(qc.label, Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
+                    Text(
+                        qc.label,
+                        Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextPrimary,
+                    )
                 }
             }
             item {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = ButtonShape,
                     color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                     modifier = Modifier.combinedClickable(onClick = {
                         editing = null to QuickCommand("", vm.input.text)
                     }),
                 ) {
-                    Text("+ Своя", Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
+                    Text(
+                        "+ Своя",
+                        Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
             }
         }
 
-        SelectionContainer(Modifier.weight(1f)) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (vm.entries.isEmpty()) item {
-                    Text(
-                        "Команды выполняются на ГУ как в adb shell. Нажатие на кнопку сверху — выполнить, долгое нажатие — изменить. " +
-                            "☆ у выполненной команды — сохранить её с названием и описанием, ☰ внизу — список сохранённых. `clear` — очистить экран.",
-                        color = Muted,
-                    )
-                }
-                items(vm.entries) { e ->
-                    Column {
-                        Row(verticalAlignment = Alignment.Top) {
-                            Text(
-                                "${e.cwd} $ ${e.command}",
-                                Modifier.weight(1f),
-                                color = MaterialTheme.colorScheme.secondary, fontFamily = Mono, fontSize = 13.sp,
-                            )
-                            if (e.finished) {
-                                val saved = vm.quickCommands.any { it.command == e.command }
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(CardShape)
+                .background(DeepBg),
+        ) {
+            SelectionContainer(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (vm.entries.isEmpty()) item {
+                        Text(
+                            "Команды выполняются на устройстве как в adb shell. Нажатие на чип сверху — выполнить, долгое нажатие — изменить. " +
+                                "☆ у выполненной команды — сохранить её с названием и описанием, «Список» внизу — все сохранённые. `clear` — очистить вывод.",
+                            color = Muted,
+                            fontSize = 13.sp,
+                        )
+                    }
+                    items(vm.entries) { e ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.Top) {
                                 Text(
-                                    if (saved) "★" else "☆",
-                                    Modifier.clickable { saveCommand(e.command) }.padding(horizontal = 10.dp, vertical = 2.dp),
-                                    color = if (saved) MaterialTheme.colorScheme.primary else Muted,
-                                    fontSize = 20.sp,
+                                    "${e.cwd} $ ${e.command}",
+                                    Modifier.weight(1f),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontFamily = Mono,
+                                    fontSize = 13.sp,
                                 )
+                                if (e.finished) {
+                                    val saved = vm.quickCommands.any { it.command == e.command }
+                                    Text(
+                                        if (saved) "★" else "☆",
+                                        Modifier.clickable { saveCommand(e.command) }.padding(horizontal = 8.dp),
+                                        color = if (saved) MaterialTheme.colorScheme.primary else Muted,
+                                        fontSize = 18.sp,
+                                    )
+                                }
+                            }
+                            if (e.output.isNotEmpty()) {
+                                Text(e.output, fontFamily = Mono, fontSize = 13.sp, color = TextPrimary)
+                            }
+                            val code = e.exitCode
+                            if (e.finished && code != null && code != 0) {
+                                Text("код выхода: $code", color = Bad, fontSize = 12.sp, fontFamily = Mono)
                             }
                         }
-                        if (e.output.isNotEmpty()) Text(e.output, fontFamily = Mono, fontSize = 12.sp)
-                        val code = e.exitCode
-                        if (e.finished && code != null && code != 0) Text("код выхода: $code", color = Bad, fontSize = 12.sp)
                     }
                 }
             }
         }
 
         Row(
-            Modifier.fillMaxWidth().padding(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box {
-                FilledTonalIconButton(onClick = { templatesOpen = true }, Modifier.heightIn(min = 52.dp)) { Text("{}") }
-                DropdownMenu(templatesOpen, { templatesOpen = false }) {
+            Box(Modifier.weight(1f)) {
+                BigButton("{ }", { templatesOpen = true }, Modifier.fillMaxWidth(), tonal = true, height = 44.dp)
+                DropdownMenu(
+                    expanded = templatesOpen,
+                    onDismissRequest = { templatesOpen = false },
+                    containerColor = CardBg,
+                ) {
                     TerminalViewModel.TEMPLATES.forEach { t ->
-                        val text = t.replace("{pkg}", vm.launcherPackage)
+                        val text = t.replace("{pkg}", vm.targetPackage)
                         DropdownMenuItem(
-                            text = { Text(text, fontFamily = Mono, fontSize = 12.sp) },
+                            text = { Text(text, fontFamily = Mono, fontSize = 12.sp, color = TextPrimary) },
                             onClick = { templatesOpen = false; vm.setInput(text) },
                         )
                     }
                 }
             }
-            FilledTonalIconButton(onClick = { savedOpen = true }) { Text("☰") }
-            FilledTonalIconButton(onClick = vm::historyUp) { Text("▲") }
-            FilledTonalIconButton(onClick = vm::historyDown) { Text("▼") }
+            BigButton("Список", { savedOpen = true }, Modifier.weight(1f), tonal = true, height = 44.dp)
+            BigButton("▲", vm::historyUp, Modifier.weight(1f), tonal = true, height = 44.dp)
+            BigButton("▼", vm::historyDown, Modifier.weight(1f), tonal = true, height = 44.dp)
         }
+
         Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedTextField(
+            MostikTextField(
                 value = vm.input,
                 onValueChange = { vm.input = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("команда", fontFamily = Mono) },
-                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = Mono),
+                placeholder = "команда",
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = Mono, color = TextPrimary),
                 maxLines = 4,
                 keyboardOptions = CommandKeyboard.copy(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = {
@@ -341,12 +393,18 @@ fun TerminalScreen(vm: TerminalViewModel) {
                 }),
             )
             if (vm.running) {
-                BigButton("Стоп", vm::stop, danger = true)
+                BigButton("Стоп", vm::stop, danger = true, height = 52.dp)
             } else {
-                BigButton("▶", {
-                    val cmd = vm.input.text.trim()
-                    if (TerminalViewModel.isDangerous(cmd)) confirm = cmd.also { vm.setInput("") } else vm.submit()
-                })
+                BigButton(
+                    text = "▶",
+                    onClick = {
+                        val cmd = vm.input.text.trim()
+                        if (TerminalViewModel.isDangerous(cmd)) confirm = cmd.also { vm.setInput("") } else vm.submit()
+                    },
+                    modifier = Modifier.width(56.dp),
+                    height = 52.dp,
+                    contentPadding = PaddingValues(0.dp),
+                )
             }
         }
     }
@@ -389,15 +447,24 @@ private fun QuickCommandDialog(
     var description by remember { mutableStateOf(initial.description) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isNew) "Сохранить команду" else "Команда") },
+        shape = DialogShape,
+        containerColor = CardBg,
+        titleContentColor = TextPrimary,
+        textContentColor = TextPrimary,
+        title = { Text(if (isNew) "Сохранить команду" else "Команда", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(label, { label = it }, label = { Text("Название") }, singleLine = true)
-                OutlinedTextField(description, { description = it }, label = { Text("Описание") }, maxLines = 4)
-                OutlinedTextField(
-                    command, { command = it }, label = { Text("Команда") },
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                MostikTextField(label, { label = it }, Modifier.fillMaxWidth(), label = "Название")
+                MostikTextField(description, { description = it }, Modifier.fillMaxWidth(), label = "Описание", singleLine = false, maxLines = 4)
+                MostikTextField(
+                    command,
+                    { command = it },
+                    Modifier.fillMaxWidth(),
+                    label = "Команда",
+                    singleLine = false,
+                    maxLines = 4,
                     keyboardOptions = CommandKeyboard,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = Mono),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = Mono, color = TextPrimary),
                 )
             }
         },
@@ -405,17 +472,18 @@ private fun QuickCommandDialog(
             TextButton(
                 onClick = { onSave(QuickCommand(label.trim().ifEmpty { command.trim().take(16) }, command.trim(), description.trim())) },
                 enabled = command.isNotBlank(),
-            ) { Text("Сохранить") }
+            ) { Text("Сохранить", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
         },
         dismissButton = {
             Row {
                 if (!isNew) TextButton(onClick = onDelete) { Text("Удалить", color = Bad) }
-                TextButton(onClick = onDismiss) { Text("Отмена") }
+                TextButton(onClick = onDismiss) { Text("Отмена", color = Muted) }
             }
         },
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SavedCommandsDialog(
     commands: List<QuickCommand>,
@@ -431,32 +499,40 @@ private fun SavedCommandsDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Сохранённые команды") },
+        shape = DialogShape,
+        containerColor = CardBg,
+        titleContentColor = TextPrimary,
+        textContentColor = TextPrimary,
+        title = { Text("Сохранённые команды", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Поиск") }, singleLine = true)
-                if (shown.isEmpty()) Text("Ничего нет. Нажми ☆ у выполненной команды, чтобы сохранить её.", color = Muted)
-                LazyColumn(Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                MostikTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = "Поиск")
+                if (shown.isEmpty()) Text("Ничего нет. Нажми ☆ у выполненной команды, чтобы сохранить её.", color = Muted, fontSize = 13.sp)
+                LazyColumn(Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(shown, key = { it.index }) { (index, c) ->
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = ButtonShape,
+                            color = DeepBg,
                             modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onPick(c) }, onLongClick = { onEdit(index) }),
                         ) {
                             Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(c.label, fontWeight = FontWeight.Bold)
+                                    Text(c.label, fontWeight = FontWeight.Bold, color = TextPrimary)
                                     if (c.description.isNotBlank()) Text(c.description, color = Muted, fontSize = 13.sp)
-                                    Text(c.command, fontFamily = Mono, fontSize = 12.sp, maxLines = 3, color = MaterialTheme.colorScheme.secondary)
+                                    Text(c.command, fontFamily = Mono, fontSize = 12.sp, maxLines = 3, color = MaterialTheme.colorScheme.primary)
                                 }
-                                TextButton(onClick = { onEdit(index) }) { Text("✎") }
-                                TextButton(onClick = { onRun(c) }) { Text("▶") }
+                                TextButton(onClick = { onEdit(index) }) { Text("✎", color = Muted) }
+                                TextButton(onClick = { onRun(c) }) { Text("▶", color = MaterialTheme.colorScheme.primary) }
                             }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Закрыть", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            }
+        },
     )
 }

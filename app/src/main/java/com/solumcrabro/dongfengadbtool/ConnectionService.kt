@@ -42,7 +42,7 @@ class ConnectionService : Service() {
         @Suppress("DEPRECATION")
         wifiLock = runCatching {
             getSystemService(WifiManager::class.java)
-                .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "DongFengAdbTool:adb")
+                .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Mostik:adb")
                 .apply { setReferenceCounted(false); acquire() }
         }.getOrNull()
         scope.launch {

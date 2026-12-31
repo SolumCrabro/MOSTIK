@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "DongFengAdbTool"
+rootProject.name = "Mostik"
 include(":app")

@@ -1,19 +1,23 @@
 package com.solumcrabro.dongfengadbtool.ui.screens
 
 import android.app.Application
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -21,8 +25,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
@@ -50,15 +54,23 @@ import com.solumcrabro.dongfengadbtool.adb.ScanEvent
 import com.solumcrabro.dongfengadbtool.adb.Subnet
 import com.solumcrabro.dongfengadbtool.adb.Usage
 import com.solumcrabro.dongfengadbtool.adb.describe
-import com.solumcrabro.dongfengadbtool.data.Prefs
 import com.solumcrabro.dongfengadbtool.data.SavedDevice
 import com.solumcrabro.dongfengadbtool.ui.Bad
 import com.solumcrabro.dongfengadbtool.ui.BigButton
+import com.solumcrabro.dongfengadbtool.ui.BtnBg
+import com.solumcrabro.dongfengadbtool.ui.BtnBorder
+import com.solumcrabro.dongfengadbtool.ui.ButtonShape
+import com.solumcrabro.dongfengadbtool.ui.CardBg
 import com.solumcrabro.dongfengadbtool.ui.ConfirmDialog
+import com.solumcrabro.dongfengadbtool.ui.DeepBg
+import com.solumcrabro.dongfengadbtool.ui.DialogShape
 import com.solumcrabro.dongfengadbtool.ui.Mono
+import com.solumcrabro.dongfengadbtool.ui.MostikSwitch
+import com.solumcrabro.dongfengadbtool.ui.MostikTextField
 import com.solumcrabro.dongfengadbtool.ui.Muted
 import com.solumcrabro.dongfengadbtool.ui.Ok
 import com.solumcrabro.dongfengadbtool.ui.SectionCard
+import com.solumcrabro.dongfengadbtool.ui.TextPrimary
 import com.solumcrabro.dongfengadbtool.ui.Warn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -75,8 +87,6 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
 
     var host by mutableStateOf(tool.prefs.host)
     var port by mutableStateOf(tool.prefs.port.toString())
-    var launcherPackage by mutableStateOf(tool.prefs.launcherPackage)
-        private set
     var autoConnect by mutableStateOf(tool.prefs.autoConnect)
         private set
 
@@ -92,6 +102,7 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     var scanPorts by mutableStateOf(tool.prefs.scanPorts)
+        private set
     var subnets by mutableStateOf<List<Subnet>>(emptyList())
         private set
     var scanProgress by mutableStateOf<Pair<Int, Int>?>(null)
@@ -115,6 +126,11 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
         subnets = AdbScanner.subnets()
     }
 
+    fun updateScanPorts(value: String) {
+        scanPorts = value
+        tool.prefs.scanPorts = value
+    }
+
     fun connect() {
         viewModelScope.launch { connectNow(host, port) }
     }
@@ -128,6 +144,7 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun connectNow(host: String, port: String) {
         val p = port.trim().toIntOrNull() ?: return
         val h = host.trim()
+        if (h.isEmpty()) return
         tool.prefs.host = h
         tool.prefs.port = p
         tool.adb.connect(h, p)
@@ -166,11 +183,6 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
         tool.prefs.autoConnect = value
         // A failed connection is only kept for retries; without them drop it so ConnectionService stops.
         if (!value && state.value is ConnectionState.Failed) viewModelScope.launch { tool.adb.disconnect(byUser = false) }
-    }
-
-    fun updateLauncherPackage(value: String) {
-        launcherPackage = value
-        tool.prefs.launcherPackage = value.trim()
     }
 
     fun refreshStats() {
@@ -267,7 +279,6 @@ class ConnectViewModel(app: Application) : AndroidViewModel(app) {
 
     val scanning get() = scanProgress != null
 
-
     companion object {
         /** `wm density` prints "Physical density: 160" and, when changed, "Override density: 200". */
         fun parseDensity(text: String): Pair<Int?, Int?> {
@@ -288,129 +299,216 @@ fun ConnectScreen(vm: ConnectViewModel) {
     }
     var editing by remember { mutableStateOf<Pair<Int?, SavedDevice>?>(null) }
     var rebootTarget by remember { mutableStateOf<String?>(null) }
+    var scanOpen by remember { mutableStateOf(false) }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        SectionCard("Статус") {
-            when (val s = state) {
-                ConnectionState.Disconnected -> Text("Не подключено", color = Muted)
-                is ConnectionState.Connecting -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.padding(end = 12.dp))
-                    Text(if (vm.rootBusy) "Перезапускаю adbd на ${s.address}…" else "Подключаюсь к ${s.address}…")
-                }
-                is ConnectionState.Failed -> {
-                    Text("Ошибка подключения к ${s.address}", color = Bad)
-                    Text(s.message, fontFamily = Mono, style = MaterialTheme.typography.bodySmall)
-                    if (vm.autoConnect) Text("Повторю через 5 секунд", color = Muted, style = MaterialTheme.typography.bodySmall)
-                }
-                is ConnectionState.Connected -> {
-                    Text("Подключено: ${s.address}", color = Ok, style = MaterialTheme.typography.titleMedium)
-                    InfoLine("Модель", s.info.model)
-                    InfoLine("Продукт", s.info.product)
-                    InfoLine("Android", "${s.info.android} (API ${s.info.sdk})")
-                    InfoLine("Права adbd", if (s.info.root) "root" else "shell")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { vm.setRoot(!s.info.root) }, enabled = !vm.rootBusy) {
-                            Text(if (s.info.root) "# Выйти из root" else "# Подключиться как root")
-                        }
-                        if (vm.rootBusy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        when (val s = state) {
+            is ConnectionState.Connected -> {
+                val saved = vm.devices.any { it.address == s.address }
+                val host = s.address.substringBeforeLast(':')
+                val port = s.address.substringAfterLast(':').toIntOrNull()
+                SectionCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            s.info.model.ifBlank { s.address },
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                        )
+                        val meta = buildList {
+                            if (s.info.android.isNotBlank()) add("Android ${s.info.android} (API ${s.info.sdk})")
+                            if (s.info.product.isNotBlank()) add(s.info.product)
+                            add("права ${if (s.info.root) "root" else "shell"}")
+                        }.joinToString(", ")
+                        Text(meta, fontSize = 13.sp, color = Muted)
+                        Text(s.address, fontSize = 13.sp, color = Muted, fontFamily = Mono)
                     }
-                    Row {
-                        TextButton(onClick = { rebootTarget = "" }, enabled = !vm.rootBusy) { Text("⟳ Перезагрузить") }
-                        TextButton(onClick = { rebootTarget = "recovery" }, enabled = !vm.rootBusy) { Text("⟳ В recovery") }
-                    }
-                    if (s.address != Prefs.HEAD_UNIT.address) {
-                        val saved = vm.devices.any { it.address == s.address }
-                        val host = s.address.substringBeforeLast(':')
-                        val port = s.address.substringAfterLast(':').toIntOrNull()
-                        if (port != null) TextButton(onClick = { editing = vm.editFor(host, port, s.info.model) }) {
-                            Text(if (saved) "★ В избранном · изменить" else "☆ Добавить в избранное")
-                        }
-                    }
-                }
-            }
-            vm.rootMessage?.let { Text(it, fontFamily = Mono, color = Muted, style = MaterialTheme.typography.bodySmall) }
-        }
 
-        if (state is ConnectionState.Connected) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                UsageCard("ОЗУ", vm.stats?.ram, vm.statsLoading, vm::refreshStats, Modifier.weight(1f))
-                UsageCard("Память", vm.stats?.storage, vm.statsLoading, vm::refreshStats, Modifier.weight(1f))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ActionTile(
+                            glyph = "#",
+                            label = if (s.info.root) "Shell" else "Root",
+                            active = s.info.root,
+                            loading = vm.rootBusy,
+                            enabled = !vm.rootBusy,
+                            onClick = { vm.setRoot(!s.info.root) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        ActionTile(
+                            glyph = "⟳",
+                            label = "Перезагр.",
+                            enabled = !vm.rootBusy,
+                            onClick = { rebootTarget = "" },
+                            modifier = Modifier.weight(1f),
+                        )
+                        ActionTile(
+                            glyph = "⚡",
+                            label = "Recovery",
+                            enabled = !vm.rootBusy,
+                            onClick = { rebootTarget = "recovery" },
+                            modifier = Modifier.weight(1f),
+                        )
+                        ActionTile(
+                            glyph = if (saved) "★" else "☆",
+                            label = "В избр.",
+                            active = saved,
+                            enabled = port != null,
+                            onClick = { if (port != null) editing = vm.editFor(host, port, s.info.model) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    vm.rootMessage?.let {
+                        Text(it, fontFamily = Mono, color = Muted, fontSize = 12.sp)
+                    }
+
+                    BigButton(
+                        text = "Отключить",
+                        onClick = vm::disconnect,
+                        modifier = Modifier.fillMaxWidth(),
+                        danger = true,
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    UsageCard("ОЗУ", vm.stats?.ram, vm.statsLoading, vm::refreshStats, Modifier.weight(1f))
+                    UsageCard("Память", vm.stats?.storage, vm.statsLoading, vm::refreshStats, Modifier.weight(1f))
+                }
+                DisplayCard(vm)
             }
-            DisplayCard(vm)
+
+            is ConnectionState.Connecting -> {
+                SectionCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
+                        Column {
+                            Text(
+                                if (vm.rootBusy) "Перезапускаю adbd…" else "Подключаюсь…",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextPrimary,
+                            )
+                            Text(s.address, fontFamily = Mono, fontSize = 13.sp, color = Muted)
+                        }
+                    }
+                }
+            }
+
+            is ConnectionState.Failed -> {
+                SectionCard {
+                    Text("Ошибка подключения", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Bad)
+                    Text(s.address, fontFamily = Mono, fontSize = 13.sp, color = Muted)
+                    Text(s.message, fontFamily = Mono, fontSize = 12.sp, color = TextPrimary)
+                    if (vm.autoConnect) {
+                        Text("Повторю через 5 секунд", color = Muted, fontSize = 12.sp)
+                    }
+                }
+            }
+
+            ConnectionState.Disconnected -> Unit
         }
 
         SectionCard("Избранные устройства") {
-            DeviceRow(Prefs.HEAD_UNIT, "по умолчанию", Prefs.HEAD_UNIT.address == current, enabled = !busy, onClick = {
-                vm.connectTo(Prefs.HEAD_UNIT.host, Prefs.HEAD_UNIT.port)
-            })
-            vm.devices.forEachIndexed { i, d ->
-                DeviceRow(
-                    d, null, d.address == current, enabled = !busy,
-                    onClick = { vm.connectTo(d.host, d.port) },
-                    onEdit = { editing = i to d },
+            if (vm.devices.isEmpty()) {
+                Text(
+                    "Список пуст. Введи адрес ниже и нажми «В избранное», либо найди устройство в локальной сети.",
+                    color = Muted,
+                    fontSize = 13.sp,
+                )
+            } else {
+                vm.devices.forEachIndexed { i, d ->
+                    DeviceRow(
+                        device = d,
+                        active = d.address == current,
+                        enabled = !busy,
+                        onConnect = { vm.connectTo(d.host, d.port) },
+                        onEdit = { editing = i to d },
+                    )
+                }
+                Text(
+                    "Долгое нажатие по устройству — изменить название, адрес или удалить.",
+                    color = Muted,
+                    fontSize = 12.sp,
                 )
             }
-            Text(
-                "Нажми, чтобы подключиться. ✎ или долгое нажатие — изменить название, IP, порт или удалить.",
-                color = Muted, style = MaterialTheme.typography.bodySmall,
-            )
         }
 
         SectionCard("Адрес вручную") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    vm.host, { vm.host = it }, Modifier.weight(2f),
-                    label = { Text("IP") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                )
-                OutlinedTextField(
-                    vm.port, { vm.port = it.filter(Char::isDigit) }, Modifier.weight(1f),
-                    label = { Text("Порт") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state is ConnectionState.Connected) {
-                    BigButton("Переподключить", vm::connect, Modifier.weight(1f))
-                    BigButton("Отключить", vm::disconnect, Modifier.weight(1f), tonal = true)
-                } else {
-                    BigButton("Подключить", vm::connect, Modifier.weight(1f), enabled = !busy)
+                Column(Modifier.weight(2f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("IP", fontSize = 12.sp, color = Muted)
+                    MostikTextField(
+                        value = vm.host,
+                        onValueChange = { vm.host = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = "192.168.1.100",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    )
                 }
-                BigButton("☆ В избранное", {
-                    vm.port.trim().toIntOrNull()?.let { p -> editing = vm.editFor(vm.host.trim(), p, "") }
-                }, tonal = true)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Порт", fontSize = 12.sp, color = Muted)
+                    MostikTextField(
+                        value = vm.port,
+                        onValueChange = { vm.port = it.filter(Char::isDigit) },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = "5555",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                }
             }
+
+            BigButton(
+                text = if (state is ConnectionState.Connected) "Переподключить" else "Подключить",
+                onClick = vm::connect,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !busy && vm.host.isNotBlank() && vm.port.toIntOrNull() in 1..65535,
+                height = 52.dp,
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BigButton(
+                    text = "Найти в сети",
+                    onClick = { scanOpen = true },
+                    modifier = Modifier.weight(1f),
+                    tonal = true,
+                )
+                BigButton(
+                    text = "В избранное",
+                    onClick = {
+                        val h = vm.host.trim()
+                        val p = vm.port.trim().toIntOrNull()
+                        if (h.isNotEmpty() && p != null) editing = vm.editFor(h, p, "")
+                    },
+                    modifier = Modifier.weight(1f),
+                    enabled = vm.host.isNotBlank() && vm.port.toIntOrNull() in 1..65535,
+                    tonal = true,
+                )
+            }
+
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Подключаться автоматически", Modifier.weight(1f))
-                Switch(vm.autoConnect, vm::updateAutoConnect)
+                Text("Подключаться автоматически", Modifier.weight(1f), fontSize = 15.sp, color = TextPrimary)
+                MostikSwitch(vm.autoConnect, vm::updateAutoConnect)
             }
         }
+    }
 
-        ScanCard(vm, busy, onSave = { d -> editing = vm.editFor(d.host, d.port, d.model) })
-
-        SectionCard("Наш лаунчер") {
-            OutlinedTextField(
-                vm.launcherPackage, vm::updateLauncherPackage, Modifier.fillMaxWidth(),
-                label = { Text("Пакет") }, singleLine = true, keyboardOptions = CommandKeyboard,
-            )
-            Text(
-                "Этот пакет будет первым в списке приложений и подставляется в шаблоны команд.",
-                color = Muted, style = MaterialTheme.typography.bodySmall,
-            )
-        }
-
-        SectionCard("Как подключиться") {
-            Text("1. Соедини телефон с ГУ по Wi‑Fi Direct.")
-            Text("2. Адрес ГУ в Wi‑Fi Direct — ${Prefs.DEFAULT_HOST}, порт adbd — ${Prefs.DEFAULT_PORT}.")
-            Text("3. Нажми «${Prefs.HEAD_UNIT.name}» в списке устройств. Подтверждение на ГУ не нужно (ro.adb.secure=0).")
-            Text(
-                "Другие устройства: в одной сети с телефоном и с ADB по сети (`adb tcpip 5555`). Беспроводная отладка Android 11+ с кодом сопряжения не поддерживается.",
-                color = Muted,
-            )
-        }
+    if (scanOpen) {
+        ScanDialog(
+            vm = vm,
+            busy = busy,
+            onConnect = { host, port ->
+                scanOpen = false
+                vm.connectTo(host, port)
+            },
+            onSave = { d -> editing = vm.editFor(d.host, d.port, d.model) },
+            onDismiss = { scanOpen = false },
+        )
     }
 
     rebootTarget?.let { target ->
@@ -427,7 +525,8 @@ fun ConnectScreen(vm: ConnectViewModel) {
 
     editing?.let { (index, device) ->
         DeviceDialog(
-            device, canDelete = index != null,
+            device,
+            canDelete = index != null,
             onSave = { vm.saveDevice(index, it); editing = null },
             onDelete = { vm.saveDevice(index, null); editing = null },
             onDismiss = { editing = null },
@@ -436,89 +535,184 @@ fun ConnectScreen(vm: ConnectViewModel) {
 }
 
 @Composable
-private fun ScanCard(vm: ConnectViewModel, busy: Boolean, onSave: (FoundDevice) -> Unit) {
-    SectionCard("Поиск в сети") {
-        Text(
-            if (vm.subnets.isEmpty()) "Телефон не подключён к Wi‑Fi или Wi‑Fi Direct."
-            else "Сети: " + vm.subnets.joinToString { it.label },
-            color = Muted, style = MaterialTheme.typography.bodySmall, fontFamily = Mono,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                vm.scanPorts, { vm.scanPorts = it.filter { c -> c.isDigit() || c == ',' || c == ' ' } }, Modifier.weight(1f),
-                label = { Text("Порты") }, singleLine = true, enabled = !vm.scanning,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            )
-            BigButton(if (vm.scanning) "Стоп" else "Сканировать", vm::toggleScan, tonal = vm.scanning)
-        }
-        vm.scanProgress?.let { (done, total) ->
-            LinearProgressIndicator(
-                progress = { if (total > 0) done.toFloat() / total else 0f },
-                Modifier.fillMaxWidth(),
-            )
-            Text("Проверено $done из $total", color = Muted, style = MaterialTheme.typography.bodySmall)
-        }
-        vm.found.forEach { d ->
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+private fun ActionTile(
+    glyph: String,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    loading: Boolean = false,
+    enabled: Boolean = true,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(68.dp),
+        shape = ButtonShape,
+        color = if (active) MaterialTheme.colorScheme.primaryContainer else BtnBg,
+        border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary else BtnBorder),
+    ) {
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (loading) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+            } else {
                 Text(
-                    d.model.ifBlank { "Устройство ADB" } + if (d.self) " (этот телефон)" else "",
-                    fontWeight = FontWeight.SemiBold,
+                    glyph,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (active) MaterialTheme.colorScheme.primary else TextPrimary,
                 )
-                Text(d.address, fontFamily = Mono, fontSize = 13.sp, color = Muted)
-                when (d.kind) {
-                    FoundDevice.Kind.Ready -> Unit
-                    FoundDevice.Kind.NeedsAuth -> Text("Нужно разрешить отладку на самом устройстве", color = Warn, fontSize = 13.sp)
-                    FoundDevice.Kind.Tls -> Text("Беспроводная отладка с шифрованием — не поддерживается", color = Bad, fontSize = 13.sp)
-                }
-                if (d.kind != FoundDevice.Kind.Tls) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BigButton("Подключить", { vm.connectTo(d.host, d.port) }, Modifier.weight(1f), enabled = !busy)
-                        BigButton("☆ В избранное", { onSave(d) }, Modifier.weight(1f), tonal = true)
-                    }
-                }
             }
-        }
-        if (vm.scanned && !vm.scanning && vm.found.isEmpty()) {
-            Text("Ничего не найдено. Проверь, что на устройстве включён ADB по сети и порт есть в списке.", color = Muted)
+            Text(
+                label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (active) MaterialTheme.colorScheme.primary else TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
+}
+
+@Composable
+private fun ScanDialog(
+    vm: ConnectViewModel,
+    busy: Boolean,
+    onConnect: (String, Int) -> Unit,
+    onSave: (FoundDevice) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = DialogShape,
+        containerColor = CardBg,
+        titleContentColor = TextPrimary,
+        textContentColor = TextPrimary,
+        title = { Text("Поиск в сети", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    if (vm.subnets.isEmpty()) "Телефон не подключён к Wi‑Fi или Wi‑Fi Direct."
+                    else "Сети: " + vm.subnets.joinToString { it.label },
+                    color = Muted,
+                    fontSize = 12.sp,
+                    fontFamily = Mono,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MostikTextField(
+                        value = vm.scanPorts,
+                        onValueChange = { vm.updateScanPorts(it.filter { c -> c.isDigit() || c == ',' || c == ' ' }) },
+                        modifier = Modifier.weight(1f),
+                        label = "Порты",
+                        enabled = !vm.scanning,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                    BigButton(
+                        text = if (vm.scanning) "Стоп" else "Искать",
+                        onClick = vm::toggleScan,
+                        danger = vm.scanning,
+                    )
+                }
+                vm.scanProgress?.let { (done, total) ->
+                    LinearProgressIndicator(
+                        progress = { if (total > 0) done.toFloat() / total else 0f },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = BtnBg,
+                    )
+                    Text("Проверено $done из $total", color = Muted, fontSize = 12.sp)
+                }
+                vm.found.forEach { d ->
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(ButtonShape)
+                            .background(DeepBg)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            d.model.ifBlank { "Устройство ADB" } + if (d.self) " (этот телефон)" else "",
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary,
+                        )
+                        Text(d.address, fontFamily = Mono, fontSize = 13.sp, color = Muted)
+                        when (d.kind) {
+                            FoundDevice.Kind.Ready -> Unit
+                            FoundDevice.Kind.NeedsAuth -> Text("Нужно разрешить отладку на самом устройстве", color = Warn, fontSize = 12.sp)
+                            FoundDevice.Kind.Tls -> Text("Беспроводная отладка с шифрованием — не поддерживается", color = Bad, fontSize = 12.sp)
+                        }
+                        if (d.kind != FoundDevice.Kind.Tls) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                BigButton("Подключить", { onConnect(d.host, d.port) }, Modifier.weight(1f), enabled = !busy, height = 42.dp)
+                                BigButton("☆ В избр.", { onSave(d) }, Modifier.weight(1f), tonal = true, height = 42.dp)
+                            }
+                        }
+                    }
+                }
+                if (vm.scanned && !vm.scanning && vm.found.isEmpty()) {
+                    Text(
+                        "Ничего не найдено. Проверь, что на устройстве включён ADB по сети и порт указан в списке.",
+                        color = Muted,
+                        fontSize = 13.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Закрыть", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            }
+        },
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DeviceRow(
     device: SavedDevice,
-    note: String?,
     active: Boolean,
     enabled: Boolean,
-    onClick: () -> Unit,
-    onEdit: (() -> Unit)? = null,
+    onConnect: () -> Unit,
+    onEdit: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(
-                if (active) MaterialTheme.colorScheme.secondaryContainer
-                else MaterialTheme.colorScheme.surfaceContainerHighest,
-            )
-            .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onEdit)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier
+            .fillMaxWidth()
+            .clip(ButtonShape)
+            .background(DeepBg)
+            .combinedClickable(enabled = enabled, onClick = onConnect, onLongClick = onEdit)
+            .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(if (active) Ok else Muted.copy(alpha = 0.4f)))
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(device.name.ifBlank { device.host }, fontWeight = FontWeight.SemiBold)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                device.address + (note?.let { " · $it" } ?: ""),
-                fontFamily = Mono, fontSize = 13.sp, color = Muted,
+                device.name.ifBlank { device.host },
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = if (active) MaterialTheme.colorScheme.primary else TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
+            Text(device.address, fontFamily = Mono, fontSize = 13.sp, color = Muted, maxLines = 1)
         }
-        if (onEdit != null) {
-            TextButton(onClick = onEdit) { Text("✎", fontSize = 18.sp) }
-        }
+        BigButton(
+            text = if (active) "Активно" else "Подключить",
+            onClick = onConnect,
+            enabled = enabled,
+            tonal = !active,
+            height = 42.dp,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        )
     }
 }
 
@@ -536,17 +730,27 @@ private fun DeviceDialog(
     val valid = host.isNotBlank() && port.toIntOrNull() in 1..65535
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (canDelete) "Устройство" else "Сохранить устройство") },
+        shape = DialogShape,
+        containerColor = CardBg,
+        titleContentColor = TextPrimary,
+        textContentColor = TextPrimary,
+        title = { Text(if (canDelete) "Устройство" else "Сохранить устройство", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Название") }, singleLine = true)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                MostikTextField(name, { name = it }, Modifier.fillMaxWidth(), label = "Название")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        host, { host = it }, Modifier.weight(2f), label = { Text("IP") }, singleLine = true,
+                    MostikTextField(
+                        host,
+                        { host = it },
+                        Modifier.weight(2f),
+                        label = "IP",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     )
-                    OutlinedTextField(
-                        port, { port = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text("Порт") }, singleLine = true,
+                    MostikTextField(
+                        port,
+                        { port = it.filter(Char::isDigit) },
+                        Modifier.weight(1f),
+                        label = "Порт",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
                 }
@@ -556,12 +760,12 @@ private fun DeviceDialog(
             TextButton(
                 onClick = { onSave(SavedDevice(name.trim().ifBlank { host.trim() }, host.trim(), port.toInt())) },
                 enabled = valid,
-            ) { Text("Сохранить") }
+            ) { Text("Сохранить", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
         },
         dismissButton = {
             Row {
                 if (canDelete) TextButton(onClick = onDelete) { Text("Удалить", color = Bad) }
-                TextButton(onClick = onDismiss) { Text("Отмена") }
+                TextButton(onClick = onDismiss) { Text("Отмена", color = Muted) }
             }
         },
     )
@@ -569,23 +773,33 @@ private fun DeviceDialog(
 
 @Composable
 private fun UsageCard(title: String, usage: Usage?, loading: Boolean, onRefresh: () -> Unit, modifier: Modifier) {
-    SectionCard(modifier = modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            TextButton(onClick = onRefresh, enabled = !loading) { Text("↻", fontSize = 18.sp) }
-        }
-        if (usage == null) {
-            Text(if (loading) "Загрузка…" else "Нет данных", color = Muted)
-        } else {
-            val pct = (usage.fraction * 100).toInt()
-            Text("$pct%", style = MaterialTheme.typography.headlineSmall, color = if (pct >= 90) Bad else if (pct >= 75) Warn else Ok)
-            LinearProgressIndicator(
-                progress = { usage.fraction },
-                Modifier.fillMaxWidth(),
-                color = if (pct >= 90) Bad else if (pct >= 75) Warn else Ok,
-            )
-            Text("Свободно ${size(usage.freeKb)}", style = MaterialTheme.typography.bodySmall)
-            Text("Занято ${size(usage.usedKb)} из ${size(usage.totalKb)}", color = Muted, style = MaterialTheme.typography.bodySmall)
+    Surface(
+        onClick = onRefresh,
+        enabled = !loading,
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = CardBg,
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), fontSize = 15.sp, color = Muted)
+                Text("↻", fontSize = 15.sp, color = Muted)
+            }
+            if (usage == null) {
+                Text(if (loading) "…" else "—", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                Text(if (loading) "Загрузка…" else "Нет данных", fontSize = 13.sp, color = Muted)
+            } else {
+                val pct = (usage.fraction * 100).toInt()
+                val barColor = if (pct >= 90) Bad else if (pct >= 75) Warn else Ok
+                Text("$pct%", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                LinearProgressIndicator(
+                    progress = { usage.fraction },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                    color = barColor,
+                    trackColor = BtnBg,
+                )
+                Text("Свободно ${size(usage.freeKb)}", fontSize = 13.sp, color = Muted)
+            }
         }
     }
 }
@@ -596,38 +810,44 @@ private fun DisplayCard(vm: ConnectViewModel) {
     val idle = !vm.displayBusy && d != null
     SectionCard("Экран") {
         if (d == null) {
-            Text(if (vm.displayBusy) "Загрузка…" else "Нет данных", color = Muted)
+            Text(if (vm.displayBusy) "Загрузка…" else "Нет данных", color = Muted, fontSize = 14.sp)
         } else {
             val dpi = d.density ?: 160
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("DPI $dpi" + (d.physical?.takeIf { it != dpi }?.let { " (родной $it)" } ?: ""), Modifier.weight(1f))
-                TextButton({ vm.setDensity((dpi - 10).coerceAtLeast(72)) }, enabled = idle) { Text("−", fontSize = 18.sp) }
-                TextButton({ vm.setDensity((dpi + 10).coerceAtMost(maxOf(640, dpi))) }, enabled = idle) { Text("+", fontSize = 18.sp) }
-                TextButton({ vm.setDensity(null) }, enabled = idle && d.physical != dpi) { Text("Сбросить") }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("DPI $dpi", fontSize = 15.sp, color = TextPrimary)
+                    d.physical?.takeIf { it != dpi }?.let {
+                        Text("родной $it", fontSize = 12.sp, color = Muted)
+                    }
+                }
+                BigButton("−", { vm.setDensity((dpi - 10).coerceAtLeast(72)) }, Modifier.width(48.dp), enabled = idle, tonal = true, contentPadding = PaddingValues(0.dp))
+                BigButton("+", { vm.setDensity((dpi + 10).coerceAtMost(maxOf(640, dpi))) }, Modifier.width(48.dp), enabled = idle, tonal = true, contentPadding = PaddingValues(0.dp))
+                BigButton("Сброс", { vm.setDensity(null) }, Modifier.width(86.dp), enabled = idle && d.physical != dpi, tonal = true, contentPadding = PaddingValues(horizontal = 8.dp))
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Шрифт ×" + String.format(Locale.US, "%.2f", d.fontScale), Modifier.weight(1f))
-                TextButton({ vm.setFontScale((d.fontScale - 0.05f).coerceAtLeast(0.5f)) }, enabled = idle) { Text("−", fontSize = 18.sp) }
-                TextButton({ vm.setFontScale((d.fontScale + 0.05f).coerceAtMost(2f)) }, enabled = idle) { Text("+", fontSize = 18.sp) }
-                TextButton({ vm.setFontScale(1f) }, enabled = idle && d.fontScale != 1f) { Text("Сбросить") }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Шрифт ×" + String.format(Locale.US, "%.2f", d.fontScale),
+                    Modifier.weight(1f),
+                    fontSize = 15.sp,
+                    color = TextPrimary,
+                )
+                BigButton("−", { vm.setFontScale((d.fontScale - 0.05f).coerceAtLeast(0.5f)) }, Modifier.width(48.dp), enabled = idle, tonal = true, contentPadding = PaddingValues(0.dp))
+                BigButton("+", { vm.setFontScale((d.fontScale + 0.05f).coerceAtMost(2f)) }, Modifier.width(48.dp), enabled = idle, tonal = true, contentPadding = PaddingValues(0.dp))
+                BigButton("Сброс", { vm.setFontScale(1f) }, Modifier.width(86.dp), enabled = idle && d.fontScale != 1f, tonal = true, contentPadding = PaddingValues(horizontal = 8.dp))
             }
         }
-        Text(
-            "Масштаб всей системы: меньше DPI — больше влезает на экран. Сохраняется после перезагрузки, вернуть — «Сбросить».",
-            color = Muted, style = MaterialTheme.typography.bodySmall,
-        )
     }
 }
 
 private fun size(kb: Long): String = when {
     kb >= 1024L * 1024 -> String.format(Locale.US, "%.1f ГБ", kb / 1024.0 / 1024.0)
     else -> "${kb / 1024} МБ"
-}
-
-@Composable
-private fun InfoLine(label: String, value: String) {
-    Row(Modifier.fillMaxWidth()) {
-        Text(label, Modifier.weight(1f), color = Muted)
-        Text(value.ifBlank { "—" }, Modifier.weight(2f), fontFamily = Mono)
-    }
 }

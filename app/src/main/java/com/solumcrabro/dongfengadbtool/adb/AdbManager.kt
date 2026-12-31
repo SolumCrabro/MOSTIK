@@ -54,7 +54,7 @@ data class DeviceStats(val ram: Usage?, val storage: Usage?)
 /** App name and launcher icon (PNG) as rendered on the head unit. */
 class AppMeta(val label: String, val icon: ByteArray?)
 
-class NotConnectedException : IllegalStateException("Нет подключения к ГУ")
+class NotConnectedException : IllegalStateException("Нет подключения к устройству")
 
 /** Single ADB connection to the head unit over TCP, implemented with dadb (no adb binary). */
 class AdbManager(private val filesDir: File, private val cacheDir: File) {
@@ -96,7 +96,7 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
                 }
                 if (probe == null) {
                     runCatching { d.close() }
-                    _state.value = ConnectionState.Failed(address, "ГУ не ответила за ${PROBE_TIMEOUT_MS / 1000} с")
+                    _state.value = ConnectionState.Failed(address, "Устройство не ответило за ${PROBE_TIMEOUT_MS / 1000} с")
                     return@withLock false
                 }
                 val lines = probe.output.lines()
