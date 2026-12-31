@@ -4,28 +4,31 @@ import android.app.Application
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
@@ -35,8 +38,12 @@ import com.solumcrabro.dongfengadbtool.adb.ShellEvent
 import com.solumcrabro.dongfengadbtool.adb.describe
 import com.solumcrabro.dongfengadbtool.ui.Bad
 import com.solumcrabro.dongfengadbtool.ui.BigButton
+import com.solumcrabro.dongfengadbtool.ui.CardShape
+import com.solumcrabro.dongfengadbtool.ui.DeepBg
 import com.solumcrabro.dongfengadbtool.ui.Mono
+import com.solumcrabro.dongfengadbtool.ui.MostikTextField
 import com.solumcrabro.dongfengadbtool.ui.Muted
+import com.solumcrabro.dongfengadbtool.ui.TextPrimary
 import com.solumcrabro.dongfengadbtool.ui.Warn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -61,7 +68,7 @@ class LogcatViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var status by mutableStateOf<String?>(null)
         private set
-    var packageFilter by mutableStateOf(tool.prefs.launcherPackage)
+    var packageFilter by mutableStateOf("")
     var onlyPackage by mutableStateOf(false)
     var textFilter by mutableStateOf("")
         private set
@@ -74,6 +81,11 @@ class LogcatViewModel(app: Application) : AndroidViewModel(app) {
                 if (!paused) flush()
             }
         }
+    }
+
+    fun updatePackageFilter(value: String) {
+        packageFilter = value
+        if (value.isNotBlank()) tool.prefs.lastPackage = value.trim()
     }
 
     fun start() {
@@ -200,7 +212,7 @@ class LogcatViewModel(app: Application) : AndroidViewModel(app) {
 @Composable
 fun LogcatScreen(vm: LogcatViewModel) {
     val listState = rememberLazyListState()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         uri?.let { scope.launch { vm.save(it) } }
     }
@@ -208,60 +220,98 @@ fun LogcatScreen(vm: LogcatViewModel) {
         if (!vm.paused && vm.visible.isNotEmpty()) listState.scrollToItem(vm.visible.lastIndex)
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            Modifier.fillMaxWidth().padding(12.dp),
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             if (vm.running) BigButton("Стоп", vm::stop, Modifier.weight(1f), danger = true)
             else BigButton("Старт", vm::start, Modifier.weight(1f))
             BigButton(if (vm.paused) "Дальше" else "Пауза", vm::togglePause, tonal = true)
             BigButton("Очистить", vm::clear, tonal = true)
-            BigButton("💾", { saver.launch("logcat-${System.currentTimeMillis() / 1000}.txt") }, tonal = true)
+            BigButton(
+                "⤓",
+                { saver.launch("logcat-${System.currentTimeMillis() / 1000}.txt") },
+                Modifier.width(46.dp),
+                tonal = true,
+                contentPadding = PaddingValues(0.dp),
+            )
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MostikTextField(
+                value = vm.packageFilter,
+                onValueChange = vm::updatePackageFilter,
+                modifier = Modifier.weight(1f),
+                placeholder = "Пакет (например com.example.app)",
+                keyboardOptions = CommandKeyboard,
+                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = Mono, color = TextPrimary),
+            )
+            BigButton(
+                text = "Только он",
+                onClick = { vm.onlyPackage = !vm.onlyPackage },
+                tonal = !vm.onlyPackage,
+            )
+        }
+        MostikTextField(
+            value = vm.textFilter,
+            onValueChange = vm::updateTextFilter,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            placeholder = "Фильтр по тексту или тегу",
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedTextField(
-                vm.packageFilter, { vm.packageFilter = it }, Modifier.weight(1f),
-                label = { Text("Пакет") }, singleLine = true, keyboardOptions = CommandKeyboard, textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = Mono),
-            )
-            FilterChip(vm.onlyPackage, { vm.onlyPackage = !vm.onlyPackage }, label = { Text("Только он") }, modifier = Modifier.padding(top = 8.dp))
-        }
-        OutlinedTextField(
-            vm.textFilter, vm::updateTextFilter, Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            label = { Text("Фильтр по тексту / тегу") }, singleLine = true,
-        )
-        LazyRow(
-            Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            items(LogcatViewModel.LEVELS) { l ->
-                FilterChip(vm.level == l, { vm.level = l }, label = { Text(l) })
+            LogcatViewModel.LEVELS.forEach { l ->
+                BigButton(
+                    text = l,
+                    onClick = { vm.level = l },
+                    modifier = Modifier.weight(1f),
+                    tonal = vm.level != l,
+                    height = 44.dp,
+                    contentPadding = PaddingValues(0.dp),
+                )
             }
         }
         Text(
-            vm.status ?: "Строк: ${vm.visible.size}" + if (vm.running) " · пакет/уровень применяются при старте" else "",
-            Modifier.padding(horizontal = 12.dp),
+            vm.status ?: ("Строк: ${vm.visible.size}" + if (vm.running) " · пакет и уровень применяются при старте" else ""),
+            Modifier.padding(horizontal = 16.dp),
             color = if (vm.status != null) Bad else Muted,
-            style = MaterialTheme.typography.bodySmall,
+            fontSize = 13.sp,
         )
-        SelectionContainer(Modifier.weight(1f)) {
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
-                items(vm.visible) { line ->
-                    Text(
-                        line,
-                        fontFamily = Mono,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        color = when (LogcatViewModel.levelOf(line)) {
-                            "E", "F" -> Bad
-                            "W" -> Warn
-                            "D", "V" -> Muted
-                            else -> Color.Unspecified
-                        },
-                    )
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                .clip(CardShape)
+                .background(DeepBg),
+        ) {
+            SelectionContainer(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    items(vm.visible) { line ->
+                        Text(
+                            line,
+                            fontFamily = Mono,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            color = when (LogcatViewModel.levelOf(line)) {
+                                "E", "F" -> Bad
+                                "W" -> Warn
+                                "D", "V" -> Muted
+                                else -> TextPrimary
+                            },
+                        )
+                    }
                 }
             }
         }

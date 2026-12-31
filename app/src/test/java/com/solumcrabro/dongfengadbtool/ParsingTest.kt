@@ -4,6 +4,7 @@ import com.solumcrabro.dongfengadbtool.adb.AdbManager
 import com.solumcrabro.dongfengadbtool.adb.AdbScanner
 import com.solumcrabro.dongfengadbtool.adb.Subnet
 import com.solumcrabro.dongfengadbtool.adb.Utf8Decoder
+import com.solumcrabro.dongfengadbtool.ui.AccentPreset
 import com.solumcrabro.dongfengadbtool.ui.screens.AppsViewModel
 import com.solumcrabro.dongfengadbtool.ui.screens.ConnectViewModel
 import com.solumcrabro.dongfengadbtool.ui.screens.LogcatViewModel
@@ -14,9 +15,9 @@ import org.junit.Test
 class ParsingTest {
     private val dump = """
         Packages:
-          Package [com.dongfeng.shine.launcher] (a1b2c3):
+          Package [com.example.app] (a1b2c3):
             userId=10085
-            codePath=/data/app/com.dongfeng.shine.launcher-1
+            codePath=/data/app/com.example.app-1
             versionCode=12 minSdk=26 targetSdk=37
             versionName=1.4.0
             lastUpdateTime=2026-11-20 10:00:00
@@ -33,10 +34,10 @@ class ParsingTest {
 
     @Test
     fun parsesDumpsysPackage() {
-        val d = AppsViewModel.parseDetail("com.dongfeng.shine.launcher", dump, "SYSTEM_ALERT_WINDOW: allow")
+        val d = AppsViewModel.parseDetail("com.example.app", dump, "SYSTEM_ALERT_WINDOW: allow")
         assertEquals("1.4.0", d.versionName)
         assertEquals("12", d.versionCode)
-        assertEquals("/data/app/com.dongfeng.shine.launcher-1", d.codePath)
+        assertEquals("/data/app/com.example.app-1", d.codePath)
         assertEquals(
             listOf("android.permission.INTERNET", "android.permission.READ_LOGS", "android.permission.ACCESS_FINE_LOCATION"),
             d.requested,
@@ -126,5 +127,12 @@ class ParsingTest {
         assertEquals("192.168.49.1", hosts.first())
         assertEquals("192.168.49.254", hosts.last())
         assertEquals(254, Subnet("wlan0", "192.168.232.2", 21).hosts.size)
+    }
+
+    @Test
+    fun accentPresetFallsBackToAmber() {
+        assertEquals(AccentPreset.Sky, AccentPreset.fromId("sky"))
+        assertEquals(AccentPreset.Amber, AccentPreset.fromId("unknown"))
+        assertEquals(AccentPreset.Amber, AccentPreset.fromId(null))
     }
 }

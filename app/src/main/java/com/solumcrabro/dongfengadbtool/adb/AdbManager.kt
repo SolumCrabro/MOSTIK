@@ -54,7 +54,7 @@ data class DeviceStats(val ram: Usage?, val storage: Usage?)
 /** App name and launcher icon (PNG) as rendered on the head unit. */
 class AppMeta(val label: String, val icon: ByteArray?)
 
-class NotConnectedException : IllegalStateException("Нет подключения к ГУ")
+class NotConnectedException : IllegalStateException("Нет подключения к устройству")
 
 /** Single ADB connection to the head unit over TCP, implemented with dadb (no adb binary). */
 class AdbManager(private val filesDir: File, private val cacheDir: File) {

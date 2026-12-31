@@ -5,32 +5,63 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val Ok = Color(0xFF69F0AE)
-val Warn = Color(0xFFFFD54F)
-val Bad = Color(0xFFFF6E6E)
-val Muted = Color(0xFF8A96A3)
+val Bg = Color(0xFF0E1420)
+val DeepBg = Color(0xFF111A2C)
+val NavBg = Color(0xFF141D30)
+val CardBg = Color(0xFF19243A)
+val BtnBg = Color(0xFF22304C)
+val BtnBorder = Color(0xFF3A4A6B)
+val TextPrimary = Color(0xFFEEF2FA)
+val Muted = Color(0xFF9AA8C2)
+val Ok = Color(0xFF5EE0A0)
+val Warn = Color(0xFFFFB547)
+val Bad = Color(0xFFFF8A80)
 
-private val colors = darkColorScheme(
-    primary = Color(0xFF64B5F6),
-    onPrimary = Color(0xFF00213A),
-    primaryContainer = Color(0xFF0D47A1),
-    onPrimaryContainer = Color(0xFFD6E8FF),
-    secondary = Color(0xFF64FFDA),
-    onSecondary = Color(0xFF00382C),
-    secondaryContainer = Color(0xFF1E3A36),
-    onSecondaryContainer = Color(0xFFB9F6E8),
-    background = Color(0xFF101418),
-    onBackground = Color(0xFFE2E6EA),
-    surface = Color(0xFF101418),
-    onSurface = Color(0xFFE2E6EA),
-    surfaceVariant = Color(0xFF1C2229),
-    onSurfaceVariant = Color(0xFFB8C2CC),
-    surfaceContainer = Color(0xFF181D23),
-    surfaceContainerHigh = Color(0xFF1F252C),
+enum class AccentPreset(
+    val id: String,
+    val label: String,
+    val accent: Color,
+    val container: Color,
+) {
+    Amber("amber", "Янтарь", Color(0xFFFFB547), Color(0xFF3A3222)),
+    Sky("sky", "Небо", Color(0xFF5EB8FF), Color(0xFF1D324A)),
+    Mint("mint", "Мята", Color(0xFF5EE0A0), Color(0xFF1B3932)),
+    Violet("violet", "Сирень", Color(0xFFB39DFF), Color(0xFF2D274A)),
+    Coral("coral", "Коралл", Color(0xFFFF8A80), Color(0xFF3E242B)),
+    Silver("silver", "Сталь", Color(0xFFCBD6EA), Color(0xFF2A3548));
+
+    companion object {
+        fun fromId(id: String?): AccentPreset = entries.firstOrNull { it.id == id } ?: Amber
+    }
+}
+
+private fun schemeFor(preset: AccentPreset) = darkColorScheme(
+    primary = preset.accent,
+    onPrimary = Bg,
+    primaryContainer = preset.container,
+    onPrimaryContainer = preset.accent,
+    secondary = preset.accent,
+    onSecondary = Bg,
+    secondaryContainer = BtnBg,
+    onSecondaryContainer = TextPrimary,
+    background = Bg,
+    onBackground = TextPrimary,
+    surface = Bg,
+    onSurface = TextPrimary,
+    surfaceVariant = DeepBg,
+    onSurfaceVariant = Muted,
+    surfaceContainerLowest = DeepBg,
+    surfaceContainerLow = NavBg,
+    surfaceContainer = CardBg,
+    surfaceContainerHigh = CardBg,
+    surfaceContainerHighest = BtnBg,
+    outline = BtnBorder,
+    outlineVariant = BtnBorder,
     error = Bad,
+    onError = Bg,
 )
 
 @Composable
-fun AdbToolTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colors, content = content)
+fun AdbToolTheme(accent: AccentPreset = AccentPreset.Amber, content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = schemeFor(accent), content = content)
 }
