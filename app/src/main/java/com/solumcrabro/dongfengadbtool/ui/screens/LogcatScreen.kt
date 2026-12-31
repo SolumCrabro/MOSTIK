@@ -85,7 +85,8 @@ class LogcatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updatePackageFilter(value: String) {
         packageFilter = value
-        if (value.isNotBlank()) tool.prefs.lastPackage = value.trim()
+        if (value.isBlank()) onlyPackage = false
+        else tool.prefs.lastPackage = value.trim()
     }
 
     fun start() {
@@ -251,10 +252,12 @@ fun LogcatScreen(vm: LogcatViewModel) {
                 keyboardOptions = CommandKeyboard,
                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = Mono, color = TextPrimary),
             )
+            val hasPackage = vm.packageFilter.isNotBlank()
             BigButton(
                 text = "Только он",
                 onClick = { vm.onlyPackage = !vm.onlyPackage },
-                tonal = !vm.onlyPackage,
+                enabled = hasPackage,
+                tonal = !(vm.onlyPackage && hasPackage),
             )
         }
         MostikTextField(
