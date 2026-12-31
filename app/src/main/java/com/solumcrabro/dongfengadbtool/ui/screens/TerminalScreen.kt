@@ -95,17 +95,6 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
 
     val targetPackage get() = safePackage(tool.prefs.lastPackage)
 
-    companion object {
-        private val PKG_RE = Regex("^[A-Za-z0-9._]+$")
-
-        fun isValidPackage(pkg: String): Boolean = pkg.isNotEmpty() && PKG_RE.matches(pkg)
-
-        fun safePackage(raw: String): String {
-            val trimmed = raw.trim()
-            return if (isValidPackage(trimmed)) trimmed else "<пакет>"
-        }
-    }
-
     fun submit() {
         val cmd = input.text.trim()
         if (cmd.isEmpty() || running) return
@@ -200,8 +189,14 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
         private const val CWD_MARKER = "\u0001CWD:"
         private const val MAX_ENTRIES = 200
         private const val MAX_OUTPUT = 200_000
+        private val PKG_RE = Regex("^[A-Za-z0-9._]+$")
         private val DANGEROUS = Regex("""^\s*(reboot|rm\s|pm\s+(clear|uninstall)|wipe|svc\s+power)""")
         fun isDangerous(cmd: String) = DANGEROUS.containsMatchIn(cmd)
+        fun isValidPackage(pkg: String): Boolean = pkg.isNotEmpty() && PKG_RE.matches(pkg)
+        fun safePackage(raw: String): String {
+            val trimmed = raw.trim()
+            return if (isValidPackage(trimmed)) trimmed else "<пакет>"
+        }
 
         val TEMPLATES = listOf(
             "pm grant {pkg} android.permission.READ_LOGS",
