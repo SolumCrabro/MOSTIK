@@ -397,7 +397,6 @@ fun ConnectScreen(vm: ConnectViewModel) {
                             Text(s.address, fontFamily = Mono, fontSize = 13.sp, color = Muted)
                         }
                     }
-                    BigButton("Отмена", vm::disconnect, Modifier.fillMaxWidth(), danger = true)
                 }
             }
 

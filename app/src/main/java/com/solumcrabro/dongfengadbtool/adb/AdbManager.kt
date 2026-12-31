@@ -96,7 +96,7 @@ class AdbManager(private val filesDir: File, private val cacheDir: File) {
                 }
                 if (probe == null) {
                     runCatching { d.close() }
-                    _state.value = ConnectionState.Failed(address, "ГУ не ответила за ${PROBE_TIMEOUT_MS / 1000} с")
+                    _state.value = ConnectionState.Failed(address, "Устройство не ответило за ${PROBE_TIMEOUT_MS / 1000} с")
                     return@withLock false
                 }
                 val lines = probe.output.lines()
